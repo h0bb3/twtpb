@@ -17,7 +17,8 @@ Two things live here:
   hundreds a second, and some rules depend on the step. The picture is drawn every frame, between two steps.
 - The world is 800x600, as in the original, and is always shown in 4:3.
 - The folder is `docs/` and not `web/` because Pages can only serve the root or `/docs` of a branch.
-- Publishing: Tobias has said that this may be published all the way (merge, push, Pages) without asking each time.
+- Publishing: this is Tobias' own project. Whoever works on it publishes (merge, push, Pages) without asking each time,
+  as he has decided for his own projects (circus memory m100).
 
 ## Where things are
 
@@ -47,7 +48,7 @@ Two things live here:
 Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them before a push:
 
     python tests/test_model.py              # plays the rules through all levels, two loops
-    python tests/test_ui.py [folder]        # mouse, keyboard and touch, from the menu to the highscores
+    python tests/test_ui.py [folder]        # mouse, keyboard, touch and gamepad, from the menu to the highscores
     python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
 
 To play it here: `python -m http.server -d docs` and open http://localhost:8000.

@@ -13,6 +13,8 @@ const MAX_FRAME = 0.1;
 const ABILITY_NAMES = ['RAPID_FIRE', 'REGENERATION', 'TIME_WARP', 'MISSILES'];
 const SHIP_KEYS = ['KeyY', 'KeyU', 'KeyI', 'KeyO'];
 const PAUSE_BUTTON = { x: 752, y: 46, w: 28, h: 28 };	// for touch
+const TOUCH_HELP = 'Touch screen: drag anywhere with one finger to fly and fire.\n' +
+	'Hold a second finger down to use the ability. Tap an ability at the top to switch to it.';
 const CENTER = { align: 'center' };
 const MIDDLE = { align: 'center', valign: 'middle' };
 
@@ -112,14 +114,19 @@ export class GameController {
 		else if (!this.menu.back()) model.setPause(!model.isPaused);
 	}
 
+	/** The middle of an ability's icon at the top. */
+	static iconPlace(ability) {
+		const { x, y, size } = GameView.abilityIconPos(ability);
+		return [x + size / 2, y + size / 2];
+	}
+
 	/** Buttons on the glass while playing: 'pause', an ability, or null. */
 	tapTarget({ x, y }) {
 		const p = PAUSE_BUTTON;
 		if (x > p.x - 12 && x < p.x + p.w + 20 && y > p.y - 14 && y < p.y + p.h + 14) return 'pause';
 		if (y < 44) {
 			for (let a = 1; a < Ability.Count; a++) {
-				const icon = GameView.abilityIconPos(a);
-				if (Math.abs(x - icon.x - icon.size / 2) < 19) return a;
+				if (Math.abs(x - GameController.iconPlace(a)[0]) < 19) return a;
 			}
 		}
 		return null;
@@ -303,6 +310,7 @@ export class GameController {
 			text.headline(strings[`ABILITY_${name}_HEADLINE`], 0, 150, WIDTH, 0, CENTER);
 			text.label(this.withKeyNames(strings[`ABILITY_${name}`]), 20, 200, WIDTH - 40, 0, { ...CENTER, wrap: true });
 			view.briefingAbilityIcon(model.levelIx + 2);
+			if (input.usesTouch) text.label(TOUCH_HELP, 20, 510, WIDTH - 40, 0, { ...CENTER, wrap: true });
 			return;
 		}
 

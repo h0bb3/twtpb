@@ -204,6 +204,12 @@ def touch(p):
     assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
     p.shot('moved')
+    p.ask('{ model.levelIx = 5; }')     # where all abilities can be used
+    for ability in (3, 4, 1):
+        x, y = p.ask(f'controller.constructor.iconPlace({ability})')
+        p.tap(x, y)
+        p.expect('model.player.ability', ability)
+    p.ask('{ model.levelIx = 0; }')
     p.tap(766, 60)
     p.is_state('Playing paused')
     p.tap(400, 162)
@@ -219,7 +225,51 @@ def touch(p):
     assert p.tab.evaluate('JSON.parse(localStorage.twtpb).scores[0].name') == 'Finger'
 
 
+def pad(p):
+    p.tab.evaluate('''() => {
+        globalThis.pad = { connected: true, id: 'Test pad', mapping: 'standard', axes: [0, 0, 0, 0],
+            buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+        navigator.getGamepads = () => [pad];
+    }''')
+
+    def push(ix, ms=80):
+        p.tab.evaluate(f'pad.buttons[{ix}].pressed = true')
+        p.wait(ms)
+        p.tab.evaluate(f'pad.buttons[{ix}].pressed = false')
+        p.wait()
+
+    push(0)     # past the splash
+    push(13); push(13); push(0)     # options
+    push(13); push(13); push(0)     # controls
+    push(13); push(13); push(0)     # gamepad
+    p.shot('settings')
+    push(13); push(0)               # fire
+    p.shot('waiting')
+    push(7)
+    p.expect('controller.core.settings.padFire', 7)
+    for _ in range(4):
+        p.press('Escape')
+    push(12); push(12)
+    push(0); push(15); push(0); push(0)
+    p.is_state('WaitingForNextLevel')
+    push(7); push(7); push(7)
+    p.is_state('Playing')
+    before = p.ask('model.player.pos.x')
+    p.tab.evaluate('pad.axes[0] = -1')
+    p.wait(400)
+    p.tab.evaluate('pad.axes[0] = 0')
+    moved = p.ask('model.player.pos.x') - before
+    assert -300 < moved < -60, f'the stick moved the ship {moved}'
+    push(7, 300)
+    assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
+    push(9)
+    p.is_state('Playing paused')
+    push(0)
+    p.is_state('Playing')
+
+
 PEOPLE = {
+    'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
@@ -240,7 +290,7 @@ def run(name):
 
 if __name__ == '__main__':
     failed = False
-    with ProcessPoolExecutor(3) as pool:
+    with ProcessPoolExecutor(4) as pool:
         for name, problems in pool.map(run, PEOPLE):
             print(name, 'ok' if not problems else '\n  '.join(['FAILED', *problems]))
             failed |= bool(problems)

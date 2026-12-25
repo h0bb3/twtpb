@@ -24,6 +24,9 @@ class Handler(SimpleHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     request_queue_size = 128
 
+    def handle_error(self, request, client_address):
+        pass    # Chrome closed the page while a file was on its way
+
 
 @contextmanager
 def page(path='index.html', headless=True, args=(), **context_options):
