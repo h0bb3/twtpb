@@ -149,7 +149,13 @@ async function main() {
 		...DEFAULTS.mouse, ...DEFAULTS.keyboard, ...DEFAULTS.pad, ...saved.settings,
 	};
 
+	let controller = null;
 	const gfx = new Gfx(canvas);
+	canvas.addEventListener('webglcontextlost', e => {
+		e.preventDefault();		// so that it comes back
+		controller?.pause();
+	});
+	canvas.addEventListener('webglcontextrestored', () => gfx.restore());
 	const text = new TextLayer(textCanvas);
 	const resize = () => {
 		fit(stage, [canvas, textCanvas]);
@@ -181,13 +187,8 @@ async function main() {
 			isSplash = true;
 		},
 	};
-	const controller = new GameController(core, model);
+	controller = new GameController(core, model);
 
-	canvas.addEventListener('webglcontextlost', e => {
-		e.preventDefault();		// so that it comes back
-		controller.pause();
-	});
-	canvas.addEventListener('webglcontextrestored', () => gfx.restore());
 	addEventListener('blur', () => controller.pause());
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) {
@@ -205,6 +206,7 @@ async function main() {
 		const dt = Math.min(Math.max((now - last) / 1000, 0), 0.25);
 		last = now;
 		input.update(dt);
+		if (gfx.gl.isContextLost()) return;		// nothing can be seen: everything waits
 		text.startFrame();
 		if (isSplash) {
 			const isSkipped = input.isFirstPress('Escape') || input.isClicked('Mouse0') || input.isClicked('Space') ||

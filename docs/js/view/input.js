@@ -15,8 +15,8 @@ export const DEFAULTS = {
 		kbdSensitivity: 1,
 	},
 	pad: {
-		// as in the original: the right stick (the left one works too), X, Y, B and A
-		padXAxis: 2, padYAxis: 3, padFire: 4, padAbility: 5,
+		// as in the original: the right stick (that is -1; the left one works too), X, Y, B and A
+		padXAxis: -1, padYAxis: -1, padFire: 4, padAbility: 5,
 		padSetRapidFire: 2, padSetRegeneration: 3, padSetTimeWarp: 1, padSetMissiles: 0, padSensitivity: 1,
 	},
 };
@@ -39,6 +39,7 @@ export class Input {
 		this.typed = '';
 		this.mouse = { x: -1, y: -1 };
 		this.mouseMoved = false;
+		this.pointer = null;		// the mouse in the window, while it steers without being locked
 		this.moved = { x: 0, y: 0 };	// since the last frame, in the game's pixels
 		this.movement = { x: 0, y: 0 };
 		this.wheelSteps = 0;
@@ -57,6 +58,7 @@ export class Input {
 		this.onPointerLost = () => {};
 		this.shipAt = () => this.mouse;
 		this.wasStart = this.isStartPressed = false;
+		this.hadFocus = true;
 		this.onFirstUse = () => {};
 		this.listen();
 	}
@@ -82,6 +84,10 @@ export class Input {
 		}, { passive: false });
 		surface.addEventListener('pointerdown', e => this.pointerDown(e));
 		addEventListener('pointermove', e => this.pointerMove(e));
+		document.documentElement.addEventListener('pointerleave', e => {
+			// now it is outside, on the side where it left
+			if (e.pointerType === 'mouse' && this.pointer) this.pointer = { x: e.clientX, y: e.clientY };
+		});
 		addEventListener('pointerup', e => this.pointerUp(e));
 		addEventListener('pointercancel', e => this.pointerUp(e));
 
@@ -179,14 +185,7 @@ export class Input {
 		}
 		const r = this.canvas.getBoundingClientRect(), s = this.settings.mouseSensitivity;
 		if (this.isPlaying && !document.pointerLockElement) {
-			// The browser keeps the mouse: it must reach the edge of the picture when the ship does, wherever they are now.
-			const ship = this.shipAt(), at = this.toGame(e);
-			const share = (d, from, mine, size) => {
-				const ratio = d > 0 ? (size - mine) / Math.max(size - from, 1) : mine / Math.max(from, 1);
-				return d * Math.min(Math.max(ratio, 0.5), 3);
-			};
-			this.moved.x += share(at.x - this.mouse.x, this.mouse.x, ship.x + this.moved.x, WIDTH);
-			this.moved.y += share(at.y - this.mouse.y, this.mouse.y, ship.y + this.moved.y, HEIGHT);
+			this.moveUnlocked(e, r, s);
 		} else if (this.isPlaying) {
 			for (const m of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
 				this.moved.x += m.movementX / r.width * WIDTH * s;
@@ -204,6 +203,26 @@ export class Input {
 			if (isHeld && !this.key(code).isHeld && !this.spent.has(code)) this.hold(code);
 			else if (!isHeld && this.key(code).isHeld) this.release(code);
 		}
+	}
+
+	/**
+	 * The browser keeps the mouse, which can stop at the edge of the window before the ship has reached the edge of the
+	 * picture. The closer it is, the faster the ship then goes; the rest of the way it is pushed (see update).
+	 */
+	moveUnlocked(e, r, sensitivity) {
+		const last = this.pointer;
+		this.pointer = { x: e.clientX, y: e.clientY };
+		if (!last) return;
+		const ship = this.shipAt();
+		const share = (now, before, room, scale, mine, size) => {
+			const d = (now - before) * scale * sensitivity;
+			if (d === 0) return 0;
+			const mouseLeft = Math.max(d > 0 ? room - before : before, 1) * scale * sensitivity;
+			const shipLeft = d > 0 ? size - mine : mine;
+			return d * Math.min(Math.max(shipLeft / mouseLeft, 1), 3);
+		};
+		this.moved.x += share(e.clientX, last.x, innerWidth, WIDTH / r.width, ship.x + this.moved.x, WIDTH);
+		this.moved.y += share(e.clientY, last.y, innerHeight, HEIGHT / r.height, ship.y + this.moved.y, HEIGHT);
 	}
 
 	pointerUp(e) {
@@ -233,6 +252,7 @@ export class Input {
 		this.isPlaying = isPlaying;
 		this.surface.style.cursor = isPlaying ? 'none' : '';
 		this.moved.x = this.moved.y = 0;
+		this.pointer = null;
 		if (isPlaying) {
 			this.lockPointer();
 			return;
@@ -261,6 +281,13 @@ export class Input {
 				key.count++;
 				key.isPressed = true;
 			}
+		}
+		if (this.isPlaying && this.pointer && !document.pointerLockElement) {
+			const { x, y } = this.pointer;
+			if (x <= 2) this.moved.x -= WIDTH * dt;
+			if (x >= innerWidth - 3) this.moved.x += WIDTH * dt;
+			if (y <= 2) this.moved.y -= WIDTH * dt;
+			if (y >= innerHeight - 3) this.moved.y += WIDTH * dt;
 		}
 		this.movement = this.moved;
 		this.moved = { x: 0, y: 0 };
@@ -292,10 +319,12 @@ export class Input {
 	// ---- the gamepad ----
 
 	updatePad() {
+		const hasFocus = document.hasFocus(), isBack = hasFocus && !this.hadFocus;
+		this.hadFocus = hasFocus;
 		this.pad = null;
 		try {
 			// it belongs to the window in front, as the keys do
-			const pads = document.hasFocus() ? navigator.getGamepads?.() ?? [] : [];
+			const pads = hasFocus ? navigator.getGamepads?.() ?? [] : [];
 			for (const pad of pads) if (pad && pad.connected) { this.pad = pad; break; }
 		} catch { /* not allowed in this frame */ }
 
@@ -308,6 +337,10 @@ export class Input {
 		}
 
 		this.padButtonPressed = -1;
+		if (isBack) {
+			this.padButton = this.firstPadButton();		// held since before: not pressed now
+			this.wasStart = true;
+		}
 		if (this.padButton >= 0) {
 			if (!this.isPadDown(this.padButton)) this.padButton = -1;
 		} else {
@@ -326,11 +359,11 @@ export class Input {
 	/** Where the stick is, -1000..1000 each way. The other stick and the cross of a standard gamepad work as well. */
 	padStick() {
 		if (!this.pad) return { x: 0, y: 0 };
-		const { padXAxis, padYAxis } = this.settings;
 		const isStandard = this.pad.mapping === 'standard';
 		const read = ix => (this.pad.axes[ix] ?? 0) * STICK;
-		const axis = (ix, less, more) => {
-			let value = read(this.axis(ix));
+		const axis = (name, less, more) => {
+			const ix = this.axis(name);
+			let value = read(ix);
 			if (isStandard) {
 				const other = read(ix ^ 2);
 				if (Math.abs(other) > Math.abs(value)) value = other;
@@ -338,22 +371,22 @@ export class Input {
 			}
 			return Math.min(Math.max(value, -STICK), STICK);
 		};
-		return { x: axis(padXAxis, 14, 15), y: axis(padYAxis, 12, 13) };
+		return { x: axis('padXAxis', 14, 15), y: axis('padYAxis', 12, 13) };
 	}
 
-	/** On an unknown gamepad the first two axes are the best guess until others are chosen. */
-	axis(ix) {
-		const { padXAxis, padYAxis } = this.settings;
-		const isDefault = padXAxis === DEFAULTS.pad.padXAxis && padYAxis === DEFAULTS.pad.padYAxis;
-		return isDefault && this.pad.mapping !== 'standard' ? ix - 2 : ix;
+	/** The number of an axis; nobody has chosen one when it is negative. */
+	axis(name) {
+		const ix = this.settings[name], isY = name === 'padYAxis';
+		return ix >= 0 ? ix : (this.pad.mapping === 'standard' ? 2 : 0) + (isY ? 1 : 0);
 	}
 
 	isPadDown(ix) { return this.pad?.buttons[ix]?.pressed === true; }
 	firstPadButton() { return this.pad ? this.pad.buttons.findIndex(b => b.pressed) : -1; }
 	firstPadAxis() { return this.pad ? this.pad.axes.findIndex(a => Math.abs(a) > 0.5) : -1; }
 	padButtonName(ix) { return (this.pad?.mapping === 'standard' && PAD_NAMES[ix]) || `Button ${ix + 1}`; }
-	padAxisName(ix) {
-		return (this.pad?.mapping === 'standard' && ['Left X', 'Left Y', 'Right X', 'Right Y'][ix]) || `Axis ${this.axis(ix) + 1}`;
+	padAxisName(name) {
+		const ix = this.axis(name);
+		return (this.pad?.mapping === 'standard' && ['Left X', 'Left Y', 'Right X', 'Right Y'][ix]) || `Axis ${ix + 1}`;
 	}
 
 	// ---- what it means ----

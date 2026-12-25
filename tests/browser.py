@@ -45,3 +45,10 @@ def page(path='index.html', headless=True, args=(), **context_options):
             browser.close()
     finally:
         server.shutdown()
+
+
+def wait_for_game(tab):
+    """Chrome sometimes loses the graphics for a second just after it has started; the game waits, and so must a test."""
+    tab.wait_for_function('globalThis.twtpb && performance.now() > 1500', timeout=30000)
+    tab.wait_for_function('!twtpb.gameView.gfx.gl.isContextLost()', timeout=30000)
+    tab.wait_for_timeout(200)

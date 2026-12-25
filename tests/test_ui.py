@@ -6,7 +6,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from browser import page
+from browser import page, wait_for_game
 
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 
@@ -16,8 +16,7 @@ class Player:
 
     def __init__(self, tab, prefix):
         self.tab, self.prefix = tab, prefix
-        tab.wait_for_function('globalThis.twtpb', timeout=30000)
-        tab.wait_for_timeout(300)
+        wait_for_game(tab)
 
     def wait(self, ms=150):
         self.tab.wait_for_timeout(ms)
@@ -128,6 +127,38 @@ def mouse(p):
     p.shot('gameover')
     p.click(300, 300)
     p.is_state('Starting')
+
+
+def unlocked(p):
+    """In a frame that may not lock the mouse."""
+    p.tab.evaluate("() => { Element.prototype.requestPointerLock = () => Promise.reject(new Error('no')); }")
+    p.press('Escape')
+    p.click(400, 162); p.click(400, 432); p.click(155, 282)
+    p.click(400, 300); p.click(400, 300); p.click(400, 300)
+    p.is_state('Playing')
+    p.ask('{ model.player.damage = () => true; }')
+    x = lambda: p.ask('model.player.pos.x')
+    for start, end in ((740, 799), (60, 1), (400, 799), (400, 1)):
+        p.tab.mouse.move(start, 300)
+        p.wait()
+        p.ask('{ model.player.pos.x = 400; }')
+        for i in range(1, 11):
+            p.tab.mouse.move(start + (end - start) * i / 10, 300)
+            p.wait(20)
+        p.wait(700)
+        assert (x() > 760) if end > 400 else (x() < 40), f'the mouse went from {start} to {end}, the ship from 400 to {x()}'
+    p.tab.mouse.move(400, 300)
+    p.wait()
+    p.ask('{ model.player.pos.x = 400; }')
+    p.press('Escape')
+    p.is_state('Playing paused')
+    p.press('Escape')
+    p.is_state('Playing')
+    p.tab.mouse.move(401, 300)
+    p.wait()
+    p.tab.mouse.move(402, 300)
+    p.wait()
+    assert abs(x() - 400) < 8, f'the ship jumped to {x()} after a pause'
 
 
 def keyboard(p):
@@ -251,11 +282,11 @@ def pad(p):
         navigator.getGamepads = () => [pad];
     }''')
 
-    def push(ix, ms=80):
-        p.tab.evaluate(f'pad.buttons[{ix}].pressed = true')
-        p.wait(ms)
-        p.tab.evaluate(f'pad.buttons[{ix}].pressed = false')
-        p.wait()
+    def push(ix, ms=60):    # a gamepad is only read once a frame, so count frames and not only time
+        for is_down in ('true', 'false'):
+            p.tab.evaluate('''async () => { pad.buttons[%d].pressed = %s;
+                for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); }''' % (ix, is_down))
+            p.wait(ms)
 
     push(0)     # past the splash
     p.shot('menu')
@@ -280,16 +311,33 @@ def pad(p):
     p.tab.evaluate('pad.axes[0] = 0')
     moved = p.ask('model.player.pos.x') - before
     assert -300 < moved < -60, f'the stick moved the ship {moved}'
-    push(7, 300)
-    assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
     p.tab.evaluate('pad.buttons[7].pressed = true')     # pause works while firing
-    p.wait()
+    p.wait(300)
+    assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
     push(9)
     p.is_state('Playing paused')
     p.tab.evaluate('pad.buttons[7].pressed = false')
     p.wait()
     push(0)
     p.is_state('Playing')
+    # a button that was held while another window was in front does not end the pause
+    push(9)
+    p.tab.evaluate('() => { document.hasFocus = () => false; pad.buttons[7].pressed = true; }')
+    p.wait()
+    p.tab.evaluate('() => { delete document.hasFocus; }')
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('pad.buttons[7].pressed = false')
+    p.wait()
+    push(0)
+    p.is_state('Playing')
+    # an unknown gamepad: its first two axes, also when only one of them has been chosen
+    p.tab.evaluate('() => { pad.mapping = ""; pad.axes = [0.8, -0.8]; }')
+    p.wait()
+    p.expect('Object.values(input.padStick()).join()', '800,-800')
+    p.ask('{ controller.core.settings.padXAxis = 0; }')
+    p.expect('Object.values(input.padStick()).join()', '800,-800')
+    p.tab.evaluate('() => { pad.mapping = "standard"; pad.axes = [0, 0, 0, 0]; }')
     # the browser takes the graphics and gives them back: the game goes on
     score = p.ask('model.player.score = 4200')
     p.tab.evaluate('(globalThis.loss = twtpb.gameView.gfx.gl.getExtension("WEBGL_lose_context")).loseContext()')
@@ -309,6 +357,7 @@ def pad(p):
 PEOPLE = {
     'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
+    'unlocked': (unlocked, {'viewport': {'width': 800, 'height': 600}}),
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }
@@ -328,7 +377,7 @@ def run(name):
 
 if __name__ == '__main__':
     failed = False
-    with ProcessPoolExecutor(4) as pool:
+    with ProcessPoolExecutor(3) as pool:
         for name, problems in pool.map(run, PEOPLE):
             print(name, 'ok' if not problems else '\n  '.join(['FAILED', *problems]))
             failed |= bool(problems)

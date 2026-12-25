@@ -5,7 +5,7 @@
 import sys
 from pathlib import Path
 
-from browser import page
+from browser import page, wait_for_game
 
 # name: (script that sets it up, seconds of play before the picture)
 SETUP = '''async ([level, boss, seconds, keys]) => {
@@ -37,8 +37,7 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     names = sys.argv[2:] or [*SHOTS]
     with page(viewport={'width': 800, 'height': 600}, args=['--use-angle=d3d11']) as (tab, problems):
-        tab.wait_for_function('globalThis.twtpb', timeout=30000)
-        tab.wait_for_timeout(1000)
+        wait_for_game(tab)
         tab.screenshot(path=folder / 'splash.png')
         tab.keyboard.press('Escape')
         tab.wait_for_timeout(500)

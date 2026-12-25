@@ -50,6 +50,9 @@ Two things live here:
 - The original shows long lines of the briefing cut off at 800x600; here they are wrapped.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 
+- Chrome can lose the WebGL context for a second just after it has started. The game then waits and makes everything
+  again (`Gfx.restore`), so everything on the graphics card must be made through `Gfx.keep`.
+
 ## Tests
 
 Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them before a push:

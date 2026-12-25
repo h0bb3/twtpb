@@ -401,7 +401,7 @@ export class Menu {
 		this.text.label(input.pad.id, 0, 157, WIDTH, 25, MIDDLE);
 		const isAxis = name => name.endsWith('Axis');
 		this.bindings(PAD, 'CONTROLLER_', 'padSensitivity', DEFAULTS.pad, Controls.Pad,
-			name => isAxis(name) ? input.padAxisName(this.settings[name]) : input.padButtonName(this.settings[name]),
+			name => isAxis(name) ? input.padAxisName(name) : input.padButtonName(this.settings[name]),
 			name => {
 				const ix = isAxis(name) ? input.firstPadAxis() : input.padButtonPressed;
 				if (ix < 0) return false;

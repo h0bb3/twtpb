@@ -208,7 +208,7 @@ export class GameView {
 		this.tiles = [];
 		for (const kind of TILES) {
 			for (let i = 0; i < kind.count; i++) {
-				const maxH = HEIGHT + 600;
+				const maxH = Math.round(HEIGHT + 600 * PIXEL);
 				const x = r.next() % WIDTH, y = (r.next() % maxH) * 2 - maxH;
 				this.tiles.push({ kind, x, y, ...this.randomTile(kind) });
 			}
@@ -234,7 +234,7 @@ export class GameView {
 			if (tile.y <= -300) continue;
 			if (tile.y > HEIGHT + 300) {
 				tile.x = rand.next() % WIDTH;
-				tile.y = -(rand.next() % (HEIGHT * 2) + 600);
+				tile.y = -(rand.next() % (HEIGHT * 2) + 600 * PIXEL);
 				Object.assign(tile, this.randomTile(kind));
 				continue;
 			}
