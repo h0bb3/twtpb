@@ -18,6 +18,7 @@ const SHIP_KEYS = ['KeyY', 'KeyU', 'KeyI', 'KeyO'];
 const PAUSE_BUTTON = { x: 752, y: 46, w: 28, h: 28 };	// for touch
 const TOUCH_HELP = 'Touch screen: drag anywhere with one finger to fly and fire.\n' +
 	'Hold a second finger down to use the ability. Tap an ability at the top to switch to it.';
+const EPILOGUE_GAP = 80;	// from the text to the middle of the logo, which is 64 high
 const CENTER = { align: 'center' };
 const MIDDLE = { align: 'center', valign: 'middle' };
 
@@ -113,9 +114,14 @@ export class GameController {
 
 	onEscape() {
 		const { model } = this, state = model.getState();
-		if (state === State.WaitingForName) model.endGame();
+		if (state === State.WaitingForName) this.cancelName();
 		else if (state === State.WaitingForNextLevel) model.nextLevel();
 		else if (!this.menu.back()) model.setPause(!model.isPaused);
+	}
+
+	cancelName() {
+		this.model.endGame();
+		this.menu.reset();
 	}
 
 	/** The middle of an ability's icon at the top. */
@@ -355,6 +361,10 @@ export class GameController {
 		view.score(model.player.score, WIDTH / 2, 300 - 64, 32);
 		text.label(strings.HIGHSCORE.replace('%s', this.playerName), 10, 10, WIDTH - 10, HEIGHT - 10, MIDDLE);
 
+		if (nameField.takeCancel()) {
+			this.cancelName();
+			return;
+		}
 		if (input.isClicked('Enter') || input.isClicked('NumpadEnter') || nameField.takeSubmit()) {
 			const place = this.playerName ? scores.getPlace(model.player.score) : -1;
 			model.enterName(this.playerName);
@@ -376,10 +386,10 @@ export class GameController {
 	doEpilogue(dt) {
 		const { text, strings, input } = this.core, y = this.epilogueY;
 		text.headline(strings.EPILOGUE_HEADLINE, 100, y, WIDTH - 200, 0, CENTER);
-		text.label(strings.EPILOGUE_TEXT, 100, y + 30, WIDTH - 200, 0, CENTER);
-		this.menu.drawCredits(y + 200, this.time);
+		const height = text.label(strings.EPILOGUE_TEXT, 100, y + 30, WIDTH - 200, 0, { ...CENTER, wrap: true });
+		const end = this.menu.drawCredits(y + 30 + height + EPILOGUE_GAP, this.time);
 		this.epilogueY -= dt * 20;
-		if (this.epilogueY < -600) this.epilogueY = 610;
+		if (end < 0) this.epilogueY = 610;
 		if (this.epilogueButton.update(input.isFiring())) {
 			this.model.endGame();
 			this.epilogueY = 610;

@@ -19,9 +19,10 @@
 		position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center;
 		font: bold 14px Verdana, "DejaVu Sans", Geneva, sans-serif; color: #9ab;
 	}
-	#name { position: fixed; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; gap: 8px; }
+	#name { position: fixed; left: 12px; right: 12px; bottom: 12px; display: flex; justify-content: center; gap: 8px; }
 	#name[hidden] { display: none; }
 	#name input, #name button { font: bold 16px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d; padding: 8px; }
+	#name input { min-width: 0; }
 	/* on a phone held upright the hand has the room below the picture */
 	@media (orientation: portrait) and (pointer: coarse) {
 		#surface { align-items: start; padding-top: max(env(safe-area-inset-top), 8vh); }
@@ -36,7 +37,7 @@
 		<div id="status">0 %</div>
 	</div>
 </div>
-<form id="name" hidden><input maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your name"><button>OK</button></form>
+<form id="name" hidden><input maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your name"><button>OK</button><button type="button">Cancel</button></form>
 <noscript>The game needs JavaScript.</noscript>
 <script type="module" src="js/main.js"></script>
 </body>

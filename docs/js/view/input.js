@@ -67,7 +67,7 @@ export class Input {
 		const { surface } = this;
 		addEventListener('keydown', e => {
 			this.onFirstUse();
-			if (e.target instanceof HTMLInputElement) return;
+			if (e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
 			if (e.metaKey || /^F\d+$/.test(e.key)) return;
 			e.preventDefault();
 			if (e.repeat) return;

@@ -47,7 +47,9 @@ Two things live here:
 - The cloud gun of boss 6 is never reset in C++, so its first wait was whatever was in memory. Here it is the 7 s that
   its `Reset` says.
 - Level 10 has no waves, only the boss.
-- The original shows long lines of the briefing cut off at 800x600; here they are wrapped.
+- The original shows long lines of the briefing cut off at 800x600; here they are wrapped. So is the epilogue, and the
+  credits follow the height it gets; the original had them at a fixed place, with the logo on top of the last lines.
+- The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 
 - Chrome can lose the WebGL context for a second just after it has started. The game then waits and makes everything

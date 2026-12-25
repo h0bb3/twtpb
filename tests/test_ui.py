@@ -73,6 +73,103 @@ class Player:
                 return
 
 
+def lose(p, tap=False):
+    """From the menu to the place where the name is asked for."""
+    press = p.tap if tap else p.click
+    for at in ((400, 162), (400, 432), (155, 282), (400, 300), (400, 300), (400, 300)):
+        press(*at)
+    p.is_state('Playing')
+    p.die()
+    p.is_state('WaitingForName')
+    p.wait()
+
+
+def is_cancelled(p):
+    p.wait()
+    p.is_state('Starting')
+    p.expect('controller.menu.main', -1)
+    assert p.tab.locator('#name').is_hidden(), 'the name field is still there'
+    assert not p.tab.evaluate('JSON.parse(localStorage.twtpb ?? "{}").scores?.length'), 'a cancelled name was kept'
+
+
+# Every text and logo of a whole turn of the epilogue, by the text layer's own measures, in steps of 1/10 s
+EPILOGUE = '''() => {
+	const { model, controller, gameView } = twtpb, { text } = controller.core, c = text.context;
+	const real = { fill: c.fillText, logo: gameView.logo, draw: controller.draw };
+	controller.draw = () => {};
+	let texts = [], logo = 0;
+	c.fillText = (s, x, y) => {
+		const w = c.measureText(s).width, left = c.textAlign === 'center' ? x - w / 2 : x;
+		if (s.trim()) texts.push({ s: s.trim(), left, right: left + w, y });
+	};
+	gameView.logo = (time, y) => { logo = y; };
+	const half = Math.trunc(gameView.sprites.TWTPB.h);	// it is drawn twice as large
+	const out = { left: 800, right: 0, gap: 1e9, lastEnd: null, words: '' };
+	controller.epilogueY = 610;
+	for (let i = 0; i < 2000; i++) {
+		texts = [];
+		const before = controller.epilogueY;
+		controller.doEpilogue(0.1);
+		const peace = texts.findLast(t => t.s === 'Peace Out!'), story = texts.filter(t => t.y <= peace.y);
+		out.left = Math.min(out.left, ...story.map(t => t.left));
+		out.right = Math.max(out.right, ...story.map(t => t.right));
+		out.gap = Math.min(out.gap, logo - half - peace.y);
+		if (controller.epilogueY > before) { out.lastEnd = Math.max(...texts.map(t => t.y)); break; }
+	}
+	Object.assign(c, { fillText: real.fill });
+	gameView.logo = real.logo;
+	controller.draw = real.draw;
+	return out;
+}'''
+
+
+def epilogue(p):
+    p.press('Escape')
+    p.ask('''{ model.startGame(0, 1); model.nextLevel(); model.loopCount = 1; model.isAgressive = false; model.player.score = 0; }''')
+    p.is_state('GameCompleted')
+    got = p.tab.evaluate(EPILOGUE)
+    assert got['left'] >= 99 and got['right'] <= 701, f'the epilogue is too wide: {got}'
+    assert got['gap'] > 20, f'the logo is on the text: {got}'
+    assert got['lastEnd'] is not None and got['lastEnd'] < 5, f'the credits did not leave the picture: {got}'
+    for name, y in (('text', 200), ('credits', -100)):
+        p.ask(f'{{ controller.epilogueY = {y}; }}')
+        p.wait()
+        p.shot(name)
+    p.is_state('GameCompleted')
+    p.click(400, 300)
+    p.is_state('Starting')
+
+
+def cancel(p):
+    """No name, on a phone: with the button, and with Esc in the field and on a button."""
+    p.tap(400, 300)
+    lose(p, tap=True)
+    box = p.tab.evaluate('''[...document.querySelectorAll('#name > *')].map(e => e.getBoundingClientRect()).map(r => [r.left, r.right, r.bottom])''')
+    size = p.tab.viewport_size
+    assert all(l >= 12 and r <= size['width'] - 12 and b <= size['height'] for l, r, b in box), f'outside the screen: {box}'
+    p.shot('name')
+    p.tab.locator('#name input').fill('Nobody')
+    p.tab.locator('#name button', has_text='Cancel').tap()
+    is_cancelled(p)
+    p.shot('cancelled')
+    lose(p, tap=True)
+    assert p.tab.evaluate('document.activeElement.tagName') == 'INPUT'
+    p.press('Escape')
+    is_cancelled(p)
+    lose(p, tap=True)
+    p.press('Tab'); p.press('Tab')
+    p.press('Enter')    # on Cancel: it must not mean OK
+    is_cancelled(p)
+
+
+def cancel_keys(p):
+    p.press('Escape')
+    lose(p)
+    p.tab.keyboard.type('Nobody', delay=40)
+    p.press('Escape')
+    is_cancelled(p)
+
+
 def mouse(p):
     p.press('Escape')
     p.shot('menu')
@@ -269,7 +366,7 @@ def touch(p):
     p.wait()
     p.tab.locator('#name input').fill('Finger')
     p.shot('name')
-    p.tab.locator('#name button').tap()
+    p.tab.locator('#name button', has_text='OK').tap()
     p.wait()
     p.is_state('Starting')
     assert p.tab.evaluate('JSON.parse(localStorage.twtpb).scores[0].name') == 'Finger'
@@ -358,6 +455,10 @@ PEOPLE = {
     'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
     'unlocked': (unlocked, {'viewport': {'width': 800, 'height': 600}}),
+    'epilogue': (epilogue, {'viewport': {'width': 800, 'height': 600}}),
+    'cancel_keys': (cancel_keys, {'viewport': {'width': 1000, 'height': 600}}),
+    'cancel_upright': (cancel, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'cancel_lying': (cancel, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }

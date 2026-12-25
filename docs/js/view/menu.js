@@ -469,6 +469,7 @@ export class Menu {
 		}
 	}
 
+	/** y is the middle of the logo. Returns where the credits end. */
 	drawCredits(y, time) {
 		this.gameView.logo(time, y);
 		y += 40;
@@ -478,6 +479,7 @@ export class Menu {
 			this.text.label(body, WIDTH / 2 - 100, y + height, 300, 0);
 			y += height + this.text.height(body) + 13;
 		}
+		return y;
 	}
 
 	// ---- widgets ----

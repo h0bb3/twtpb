@@ -89,16 +89,22 @@ class NameField {
 	constructor(form) {
 		this.form = form;
 		this.field = form.querySelector('input');
-		this.isSubmitted = false;
+		this.isSubmitted = this.isCancelled = false;
 		form.addEventListener('submit', e => {
 			e.preventDefault();
 			this.isSubmitted = true;
+		});
+		form.querySelector('[type=button]').addEventListener('click', () => { this.isCancelled = true; });
+		form.addEventListener('keydown', e => {
+			if (e.key !== 'Escape' || e.isComposing) return;	// it may also close the suggestions of a keyboard
+			e.preventDefault();
+			this.isCancelled = true;
 		});
 	}
 	get value() { return this.field.value.replace(/[^A-Za-z0-9]/g, ''); }
 	show(value) {
 		if (!this.form.hidden) return;
-		this.form.hidden = false;
+		this.form.hidden = this.isSubmitted = this.isCancelled = false;
 		this.field.value = value;
 		this.field.focus();
 	}
@@ -110,6 +116,11 @@ class NameField {
 	takeSubmit() {
 		const was = this.isSubmitted;
 		this.isSubmitted = false;
+		return was;
+	}
+	takeCancel() {
+		const was = this.isCancelled;
+		this.isCancelled = false;
 		return was;
 	}
 }

@@ -26,7 +26,7 @@ export class TextLayer {
 	/** The height of a text without wrapping. */
 	height(text, size = 1) { return text.split('\n').length * LINE * size; }
 
-	/** align: left, center, right. valign: top, middle, bottom. */
+	/** align: left, center, right. valign: top, middle, bottom. Returns the height of the text as it was drawn. */
 	draw(text, x, y, w, h, size, { align = 'left', valign = 'top', wrap = false, color = '#fff' } = {}) {
 		const c = this.context, scale = this.canvas.width / WIDTH, line = LINE * size;
 		c.setTransform(scale, 0, 0, scale, 0, 0);
@@ -45,6 +45,7 @@ export class TextLayer {
 			for (let i = 0; i < lines.length; i++) c.fillText(lines[i], left + offset, base + i * line + offset);
 		}
 		this.isDirty = true;
+		return lines.length * line;
 	}
 
 	wrap(text, width) {
