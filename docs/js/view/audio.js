@@ -29,7 +29,7 @@ export class Audio {
 		this.output.attack.value = 0.002;
 		this.output.connect(this.context.destination);
 		this.input = this.context.createGain();
-		this.input.gain.value = 0.7;	// what the compressor adds
+		this.input.gain.value = 0.55;	// the compressor adds half as much again, and explosions need some room
 		this.input.connect(this.output);
 	}
 
@@ -37,6 +37,8 @@ export class Audio {
 	unlock() {
 		if (this.context && this.context.state !== 'running') this.context.resume().catch(() => {});
 	}
+
+	get isLocked() { return this.context !== null && this.context.state !== 'running'; }
 
 	/** The sound stops when the page is hidden. */
 	suspend() { if (this.context) this.context.suspend().catch(() => {}); }

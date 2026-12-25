@@ -127,6 +127,10 @@ export class Menu {
 		const s = this.strings, x = WIDTH / 2 - 70;
 		this.text.label(`\n\n${s.STATUS_REGISTERED}${s.STATUS_COPYRIGHT}`, 0, 450, WIDTH, HEIGHT - 460, { align: 'center', valign: 'bottom' });
 
+		if (this.input.pad && this.audio.isLocked) {
+			this.text.label('Click or press a key once: the browser keeps the sound off until then.', 0, 440, WIDTH, 0, CENTER);
+		}
+
 		const order = [Main.Difficulty, Main.Highscores, Main.Options, Main.Credits, Main.Quit];
 		const at = order.indexOf(this.hot);
 		if (this.input.isUp() && at > 0) this.setHot(order[at - 1]);

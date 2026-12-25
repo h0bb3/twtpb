@@ -1,9 +1,9 @@
 // T.W.T.P.B., They Want Their Planet Back. Loads everything, shows the splash and runs the game.
-import { WIDTH, HEIGHT } from './model/common.js';
+import { WIDTH, HEIGHT, rng } from './model/common.js';
 import { Model } from './model/model.js';
 import { Audio } from './view/audio.js';
 import { Blend, Gfx, rgb } from './view/gfx.js';
-import { GameController } from './view/gamecontroller.js';
+import { GameController, STEP } from './view/gamecontroller.js';
 import { GameView, normalizedPeriod } from './view/gameview.js';
 import { DEFAULTS, Input } from './view/input.js';
 import { TextLayer } from './view/text.js';
@@ -157,10 +157,6 @@ async function main() {
 	};
 	resize();
 	addEventListener('resize', resize);
-	canvas.addEventListener('webglcontextlost', e => {
-		e.preventDefault();
-		location.reload();
-	});
 
 	const audio = new Audio(settings);
 	const input = new Input($('surface'), canvas, settings);
@@ -174,6 +170,7 @@ async function main() {
 	const splash = new Splash(gameView);
 	let isSplash = true;
 	const scores = store.scores(saved.scores);
+	rng.srand(Date.now());
 	const model = new Model(assets.levels, scores, saved.unlockedLevels);
 	const core = {
 		gameView, text, input, audio, settings, scores, fullscreen, strings: assets.strings,
@@ -186,6 +183,11 @@ async function main() {
 	};
 	const controller = new GameController(core, model);
 
+	canvas.addEventListener('webglcontextlost', e => {
+		e.preventDefault();		// so that it comes back
+		controller.pause();
+	});
+	canvas.addEventListener('webglcontextrestored', () => gfx.restore());
 	addEventListener('blur', () => controller.pause());
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) {
@@ -199,6 +201,7 @@ async function main() {
 	let last = performance.now(), unlocked = model.unlockedLevels;
 	const frame = now => {
 		requestAnimationFrame(frame);
+		if (now - last < STEP * 1000) return;	// what is pressed must meet at least one step of the rules
 		const dt = Math.min(Math.max((now - last) / 1000, 0), 0.25);
 		last = now;
 		input.update(dt);

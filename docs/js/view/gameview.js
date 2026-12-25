@@ -33,6 +33,8 @@ const TILES = [
 	{ count: 32, kinds: 4, size: 256, duv: 0.25, offset: 0.25 },	// details
 	{ count: 4, kinds: 4, size: 0, duv: 0.25, offset: 0 },			// planets
 ];
+/** A few things were measured in pixels of the window, which was 1024 wide unless you chose another. */
+const PIXEL = WIDTH / 1024;
 const TILE_COUNT = TILES.reduce((sum, t) => sum + t.count, 0);
 const TILE_COLORS = [rgb(100, 175, 125), rgb(125, 175, 200), rgb(200, 200, 200), rgb(250, 225, 225)];
 
@@ -227,7 +229,7 @@ export class GameView {
 		for (let i = 0; i < TILE_COUNT; i++) {
 			const ix = (16 + i) % TILE_COUNT;	// some nebulas come on top of the planets
 			const tile = this.tiles[ix], kind = tile.kind, layer = ix % 4;
-			tile.y += (1 - bossScale) * dt * (15 + layer * 50.5);
+			tile.y += (1 - bossScale) * dt * (15 + layer * 50.5) * PIXEL;
 			tile.angle += dt * (tile.rotSpeed + layer * 0.009);
 			if (tile.y <= -300) continue;
 			if (tile.y > HEIGHT + 300) {
@@ -359,7 +361,7 @@ export class GameView {
 			const beam = enemy.beam, power = beam.getNormalizedPowerupTimer();
 			const lethal = beam.isLethal();
 			const c = lethal ? 255 : 55 + 200 * power;
-			const width = lethal ? beam.width : beam.width * power;
+			const width = (lethal ? beam.width : beam.width * power) * PIXEL;
 			const at = this.enemyPos(model, i, 1);
 			// a strip from the enemy and 2000 pixels on, turned by the angle
 			const a = beam.angle + PI_HALF, cos = Math.cos(a), sin = Math.sin(a);

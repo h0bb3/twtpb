@@ -102,6 +102,27 @@ export class Gfx {
 			alpha: false, antialias: true, depth: true, powerPreference: 'high-performance',
 		});
 		if (!gl) throw new Error('WebGL 2 is needed to play.');
+		this.kept = [];			// textures and meshes, to make again
+		this.data = new ArrayBuffer(MAX_QUADS * 4 * FLOATS_3D * 4);
+		this.floats = new Float32Array(this.data);
+		this.colors = new Uint32Array(this.data);
+		this.create();
+	}
+
+	/** After the browser has taken the graphics away and given them back: everything again, in the same objects. */
+	restore() {
+		this.create();
+		for (const { object, make } of this.kept) Object.assign(object, make());
+	}
+
+	keep(make) {
+		const object = make();
+		this.kept.push({ object, make });
+		return object;
+	}
+
+	create() {
+		const { gl } = this;
 		this.programs = {
 			sprite: this.program(QUAD_VS, SPRITE_FS),
 			bar: this.program(QUAD_VS, BAR_FS),
@@ -111,9 +132,6 @@ export class Gfx {
 			ship: this.program(SHIP_VS, SHIP_FS),
 		};
 
-		this.data = new ArrayBuffer(MAX_QUADS * 4 * FLOATS_3D * 4);
-		this.floats = new Float32Array(this.data);
-		this.colors = new Uint32Array(this.data);
 		this.buffer = gl.createBuffer();
 		gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
 		gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
@@ -171,7 +189,9 @@ export class Gfx {
 		return array;
 	}
 
-	texture(image, { wrap = false } = {}) {
+	texture(image, { wrap = false } = {}) { return this.keep(() => this.makeTexture(image, wrap)); }
+
+	makeTexture(image, wrap) {
 		const gl = this.gl, texture = gl.createTexture();
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -187,7 +207,9 @@ export class Gfx {
 	}
 
 	/** vertices: position, normal and uv, eight numbers a corner. */
-	mesh(vertices) {
+	mesh(vertices) { return this.keep(() => this.makeMesh(vertices)); }
+
+	makeMesh(vertices) {
 		const gl = this.gl, array = gl.createVertexArray();
 		gl.bindVertexArray(array);
 		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());

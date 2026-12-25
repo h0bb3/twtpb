@@ -15,8 +15,9 @@ export const DEFAULTS = {
 		kbdSensitivity: 1,
 	},
 	pad: {
-		padXAxis: 0, padYAxis: 1, padFire: 4, padAbility: 5,
-		padSetRapidFire: 0, padSetRegeneration: 1, padSetTimeWarp: 2, padSetMissiles: 3, padSensitivity: 1,
+		// as in the original: the right stick (the left one works too), X, Y, B and A
+		padXAxis: 2, padYAxis: 3, padFire: 4, padAbility: 5,
+		padSetRapidFire: 2, padSetRegeneration: 3, padSetTimeWarp: 1, padSetMissiles: 0, padSensitivity: 1,
 	},
 };
 
@@ -54,6 +55,8 @@ export class Input {
 		this.padButtonPressed = -1;
 		this.unlockedAt = -Infinity;
 		this.onPointerLost = () => {};
+		this.shipAt = () => this.mouse;
+		this.wasStart = this.isStartPressed = false;
 		this.onFirstUse = () => {};
 		this.listen();
 	}
@@ -143,8 +146,10 @@ export class Input {
 				this.taps.push(at);
 				return;
 			}
-			const code = this.touches.size === 0 ? 'Mouse0' : 'Mouse2';
-			this.touches.set(e.pointerId, { ...at, code, steers: code === 'Mouse0' });
+			// the finger that steers may be lifted and put back while another uses the ability
+			const isSteered = [...this.touches.values()].some(touch => touch.steers);
+			const code = isSteered ? 'Mouse2' : 'Mouse0';
+			this.touches.set(e.pointerId, { ...at, code, steers: !isSteered });
 			this.mouse = at;
 			this.mouseMoved = true;
 			this.hold(code);
@@ -173,7 +178,16 @@ export class Input {
 			return;
 		}
 		const r = this.canvas.getBoundingClientRect(), s = this.settings.mouseSensitivity;
-		if (this.isPlaying) {
+		if (this.isPlaying && !document.pointerLockElement) {
+			// The browser keeps the mouse: it must reach the edge of the picture when the ship does, wherever they are now.
+			const ship = this.shipAt(), at = this.toGame(e);
+			const share = (d, from, mine, size) => {
+				const ratio = d > 0 ? (size - mine) / Math.max(size - from, 1) : mine / Math.max(from, 1);
+				return d * Math.min(Math.max(ratio, 0.5), 3);
+			};
+			this.moved.x += share(at.x - this.mouse.x, this.mouse.x, ship.x + this.moved.x, WIDTH);
+			this.moved.y += share(at.y - this.mouse.y, this.mouse.y, ship.y + this.moved.y, HEIGHT);
+		} else if (this.isPlaying) {
 			for (const m of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
 				this.moved.x += m.movementX / r.width * WIDTH * s;
 				this.moved.y += m.movementY / r.height * HEIGHT * s;
@@ -193,6 +207,7 @@ export class Input {
 	}
 
 	pointerUp(e) {
+		this.onFirstUse();	// a finger counts for the browser when it is lifted
 		if (e.pointerType === 'touch') {
 			const touch = this.touches.get(e.pointerId);
 			if (!touch) return;
@@ -279,11 +294,13 @@ export class Input {
 	updatePad() {
 		this.pad = null;
 		try {
-			for (const pad of navigator.getGamepads?.() ?? []) if (pad && pad.connected) { this.pad = pad; break; }
+			// it belongs to the window in front, as the keys do
+			const pads = document.hasFocus() ? navigator.getGamepads?.() ?? [] : [];
+			for (const pad of pads) if (pad && pad.connected) { this.pad = pad; break; }
 		} catch { /* not allowed in this frame */ }
 
 		// the stick as four keys, with some slack
-		const x = this.padAxis(this.settings.padXAxis), y = this.padAxis(this.settings.padYAxis);
+		const { x, y } = this.padStick();
 		for (const [name, value] of [['up', -y], ['down', y], ['left', -x], ['right', x]]) {
 			const isOn = value > (this.stick[name] ? 200 : 500);
 			this.stickPressed[name] = isOn && !this.stick[name];
@@ -295,19 +312,40 @@ export class Input {
 			if (!this.isPadDown(this.padButton)) this.padButton = -1;
 		} else {
 			const ix = this.firstPadButton();
-			if (ix >= 0 && !(ix >= 12 && ix <= 15)) this.padButton = this.padButtonPressed = ix;
+			const isCross = this.pad?.mapping === 'standard' && ix >= 12 && ix <= 15;
+			if (ix >= 0 && !isCross) {
+				this.padButton = this.padButtonPressed = ix;
+				this.onFirstUse();
+			}
 		}
+		const isStart = this.pad?.mapping === 'standard' && this.isPadDown(9);
+		this.isStartPressed = isStart && !this.wasStart;	// also while another button is held
+		this.wasStart = isStart;
 	}
 
-	/** -1000..1000; the cross of a standard gamepad works as its stick. */
-	padAxis(ix) {
-		if (!this.pad) return 0;
-		let value = (this.pad.axes[ix] ?? 0) * STICK;
-		if (this.pad.mapping === 'standard') {
-			if (ix === this.settings.padXAxis) value += (this.isPadDown(15) - this.isPadDown(14)) * STICK;
-			if (ix === this.settings.padYAxis) value += (this.isPadDown(13) - this.isPadDown(12)) * STICK;
-		}
-		return Math.min(Math.max(value, -STICK), STICK);
+	/** Where the stick is, -1000..1000 each way. The other stick and the cross of a standard gamepad work as well. */
+	padStick() {
+		if (!this.pad) return { x: 0, y: 0 };
+		const { padXAxis, padYAxis } = this.settings;
+		const isStandard = this.pad.mapping === 'standard';
+		const read = ix => (this.pad.axes[ix] ?? 0) * STICK;
+		const axis = (ix, less, more) => {
+			let value = read(this.axis(ix));
+			if (isStandard) {
+				const other = read(ix ^ 2);
+				if (Math.abs(other) > Math.abs(value)) value = other;
+				value += (this.isPadDown(more) - this.isPadDown(less)) * STICK;
+			}
+			return Math.min(Math.max(value, -STICK), STICK);
+		};
+		return { x: axis(padXAxis, 14, 15), y: axis(padYAxis, 12, 13) };
+	}
+
+	/** On an unknown gamepad the first two axes are the best guess until others are chosen. */
+	axis(ix) {
+		const { padXAxis, padYAxis } = this.settings;
+		const isDefault = padXAxis === DEFAULTS.pad.padXAxis && padYAxis === DEFAULTS.pad.padYAxis;
+		return isDefault && this.pad.mapping !== 'standard' ? ix - 2 : ix;
 	}
 
 	isPadDown(ix) { return this.pad?.buttons[ix]?.pressed === true; }
@@ -315,7 +353,7 @@ export class Input {
 	firstPadAxis() { return this.pad ? this.pad.axes.findIndex(a => Math.abs(a) > 0.5) : -1; }
 	padButtonName(ix) { return (this.pad?.mapping === 'standard' && PAD_NAMES[ix]) || `Button ${ix + 1}`; }
 	padAxisName(ix) {
-		return (this.pad?.mapping === 'standard' && ['Left X', 'Left Y', 'Right X', 'Right Y'][ix]) || `Axis ${ix + 1}`;
+		return (this.pad?.mapping === 'standard' && ['Left X', 'Left Y', 'Right X', 'Right Y'][ix]) || `Axis ${this.axis(ix) + 1}`;
 	}
 
 	// ---- what it means ----
@@ -347,7 +385,7 @@ export class Input {
 		const s = this.settings, speed = 0.4 * dt * s.kbdSensitivity;
 		let x = (this.isDown(s.kbdRight) - this.isDown(s.kbdLeft)) * speed;
 		let y = (this.isDown(s.kbdDown) - this.isDown(s.kbdUp)) * speed;
-		const px = this.padAxis(s.padXAxis), py = this.padAxis(s.padYAxis), length = Math.hypot(px, py);
+		const { x: px, y: py } = this.padStick(), length = Math.hypot(px, py);
 		if (length > DEADZONE) {
 			const f = (length - DEADZONE) / length * dt * 0.0005 * s.padSensitivity;
 			x += px * f;

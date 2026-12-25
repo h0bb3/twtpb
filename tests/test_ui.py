@@ -202,7 +202,26 @@ def touch(p):
     p.wait(300)
     assert p.ask('model.player.pos.y') < before - 50, 'the finger did not move the ship'
     assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
+    # a second finger uses the ability, and the first can be lifted and put back
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+
+    def finger(kind, ix, dx=0):     # Chrome's protocol cannot lift one finger of two
+        p.tab.evaluate('''([kind, pointerId, clientX, clientY]) => document.getElementById('surface').dispatchEvent(
+            new PointerEvent(kind, { pointerType: 'touch', pointerId, clientX, clientY, bubbles: true }))''', [f'pointer{kind}', ix, x + dx, y])
+        p.wait()
+
+    finger('down', 11)
+    finger('down', 12, 60)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,true')
+    finger('up', 11)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'false,true')
+    finger('down', 13)
+    before = p.ask('model.player.pos.x')
+    finger('move', 13, 50)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,true')
+    assert p.ask('model.player.pos.x') > before + 50, 'the finger that came back does not steer'
+    finger('up', 12)
+    finger('up', 13)
     p.shot('moved')
     p.ask('{ model.levelIx = 5; }')     # where all abilities can be used
     for ability in (3, 4, 1):
@@ -239,6 +258,7 @@ def pad(p):
         p.wait()
 
     push(0)     # past the splash
+    p.shot('menu')
     push(13); push(13); push(0)     # options
     push(13); push(13); push(0)     # controls
     push(13); push(13); push(0)     # gamepad
@@ -262,10 +282,28 @@ def pad(p):
     assert -300 < moved < -60, f'the stick moved the ship {moved}'
     push(7, 300)
     assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
+    p.tab.evaluate('pad.buttons[7].pressed = true')     # pause works while firing
+    p.wait()
     push(9)
     p.is_state('Playing paused')
+    p.tab.evaluate('pad.buttons[7].pressed = false')
+    p.wait()
     push(0)
     p.is_state('Playing')
+    # the browser takes the graphics and gives them back: the game goes on
+    score = p.ask('model.player.score = 4200')
+    p.tab.evaluate('(globalThis.loss = twtpb.gameView.gfx.gl.getExtension("WEBGL_lose_context")).loseContext()')
+    p.wait(300)
+    p.tab.evaluate('loss.restoreContext()')
+    p.wait(300)
+    p.is_state('Playing paused')
+    p.expect('model.player.score', score)
+    p.shot('restored')
+    push(0)
+    p.wait(500)
+    p.is_state('Playing')
+    p.expect('controller.core.gameView.gfx.gl.getError()', 0)
+    p.shot('restored_playing')
 
 
 PEOPLE = {

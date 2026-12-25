@@ -6,8 +6,11 @@ import { GameView } from './gameview.js';
 import { Input } from './input.js';
 import { Menu, Main, UpDownUp } from './menu.js';
 
-/** The original ran as fast as it could. Here the rules always take steps of this length. */
-export const STEP = 1 / 120;
+/**
+ * The original ran as fast as it could, at hundreds of frames a second, and guns only fire on a whole step.
+ * Longer steps than this make the fastest guns slower. The rules always take steps of this length.
+ */
+export const STEP = 1 / 480;
 const MAX_FRAME = 0.1;
 
 const ABILITY_NAMES = ['RAPID_FIRE', 'REGENERATION', 'TIME_WARP', 'MISSILES'];
@@ -48,6 +51,7 @@ export class GameController {
 
 		model.target = this.makeTarget();
 		core.input.onPointerLost = () => this.pause();
+		core.input.shipAt = () => model.player.pos;
 		core.input.isTapZone = at => this.tapTarget(at) !== null;
 	}
 
@@ -138,7 +142,7 @@ export class GameController {
 
 		// Esc also lets go of the mouse, which has paused the game already
 		if (input.isFirstPress('Escape') && performance.now() - input.unlockedAt > 300) this.onEscape();
-		if (input.padButtonPressed === 9 && input.pad.mapping === 'standard' && model.getState() === State.Playing && !model.isPaused) {
+		if (input.isStartPressed && model.getState() === State.Playing && !model.isPaused) {
 			this.pause();
 			input.padButtonPressed = -1;	// it must not press the first button of the menu too
 		}

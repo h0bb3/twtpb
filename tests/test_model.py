@@ -18,7 +18,7 @@ async ({ pacifist, mortal, difficulty, loops }) => {
 	const events = {};
 	model.target = new Proxy({}, { get: (_, name) => () => { events[name] = (events[name] || 0) + 1; } });
 
-	const STEP = 1 / 120;
+	const STEP = 1 / 480;
 	const report = [];
 	model.startGame(0, difficulty);
 	const damage = model.player.damage;
@@ -28,7 +28,7 @@ async ({ pacifist, mortal, difficulty, loops }) => {
 	};
 	let level = null, frames = 0;
 	const finish = () => { if (level) { level.seconds = Math.round(level.seconds); report.push(level); level = null; } };
-	while (frames++ < 120 * 60 * 60 * loops) {
+	while (frames++ < 480 * 60 * 60 * loops) {
 		const state = model.getState();
 		if (state === State.GameCompleted) { finish(); return { end: 'completed', report, events, score: model.player.score }; }
 		if (state === State.GameOver || state === State.Starting) { finish(); return { end: state, report, events }; }

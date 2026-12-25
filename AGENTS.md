@@ -13,9 +13,14 @@ Two things live here:
   of the original. When in doubt, read `src/`. Do not "improve" the game or its (intentionally pompous) English.
 - No new limits: nothing the original could do is locked, shortened or asked for.
 - **Plain ES modules and WebGL 2, no build step, no dependencies.** What is in `docs/` is what runs.
-- **Fixed step of 1/120 s for the rules** (`STEP` in `view/gamecontroller.js`). The original ran one step a frame, at
-  hundreds a second, and some rules depend on the step. The picture is drawn every frame, between two steps.
+- **Fixed step of 1/480 s for the rules** (`STEP` in `view/gamecontroller.js`). The original ran one step a frame, at
+  hundreds a second. Guns only fire on a whole step and lose what is left of the time, so with 1/120 s the fastest
+  patterns (bosses 5 and 9) and Rapid Fire became 10-25 % slower. The picture is drawn every frame, between two steps.
 - The world is 800x600, as in the original, and is always shown in 4:3.
+- What the original gave in pixels of the window (width of beams, speed of the background) is for its default window,
+  1024 wide: `PIXEL` in `gameview.js`.
+- The gamepad is laid out as in the original (right stick, X Y B A for the abilities); the left stick works as well.
+- The random numbers of the rules start from the clock, as in the original. Tests give their own seed.
 - The folder is `docs/` and not `web/` because Pages can only serve the root or `/docs` of a branch.
 - Publishing: this is Tobias' own project. Whoever works on it publishes (merge, push, Pages) without asking each time,
   as he has decided for his own projects (circus memory m100).
@@ -39,6 +44,8 @@ Two things live here:
 - Bosses' time runs three times as fast for a player who does not shoot. That is a rule, and one way to the other
   ending: finish the game without hurting anyone.
 - The first level has two pages before it (an ability and a message), and the message takes two clicks.
+- The cloud gun of boss 6 is never reset in C++, so its first wait was whatever was in memory. Here it is the 7 s that
+  its `Reset` says.
 - Level 10 has no waves, only the boss.
 - The original shows long lines of the briefing cut off at 800x600; here they are wrapped.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
@@ -47,7 +54,7 @@ Two things live here:
 
 Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them before a push:
 
-    python tests/test_model.py              # plays the rules through all levels, two loops
+    python tests/test_model.py              # plays the rules through all levels, two loops (a minute)
     python tests/test_ui.py [folder]        # mouse, keyboard, touch and gamepad, from the menu to the highscores
     python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
 
