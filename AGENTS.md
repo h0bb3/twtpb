@@ -1,0 +1,53 @@
+# T.W.T.P.B.
+
+Two things live here:
+
+- `src/`: the C++ source of the original (2007-2015). It cannot be built, the engine is missing. **It is the
+  specification of the web version; do not change it.**
+- `docs/`: the web version, played at https://h0bb3.github.io/twtpb/. GitHub Pages serves `docs/` on `master`, so a
+  push to `master` is a release.
+
+## Decisions
+
+- **Faithful first.** Levels, enemies, bullet patterns, bosses, abilities, score, pictures, sound and texts are those
+  of the original. When in doubt, read `src/`. Do not "improve" the game or its (intentionally pompous) English.
+- No new limits: nothing the original could do is locked, shortened or asked for.
+- **Plain ES modules and WebGL 2, no build step, no dependencies.** What is in `docs/` is what runs.
+- **Fixed step of 1/120 s for the rules** (`STEP` in `view/gamecontroller.js`). The original ran one step a frame, at
+  hundreds a second, and some rules depend on the step. The picture is drawn every frame, between two steps.
+- The world is 800x600, as in the original, and is always shown in 4:3.
+- The folder is `docs/` and not `web/` because Pages can only serve the root or `/docs` of a branch.
+- Publishing: Tobias has said that this may be published all the way (merge, push, Pages) without asking each time.
+
+## Where things are
+
+- `docs/js/model/`: the rules, without any drawing. `model.target` is told what happens (IEventTarget.h).
+- `docs/js/view/`: `gfx` (WebGL, the .fx shaders), `gameview` (GameView.cpp, ViewCore.cpp), `text`, `audio`, `input`,
+  `menu` (Menu.cpp), `gamecontroller` (GameController.cpp, ViewManager.cpp).
+- `docs/js/main.js`: loading, splash, loop. `docs/js/store.js`: settings, unlocked gates and scores in `localStorage`.
+- `docs/assets/` is made by `tools/convert_assets.py` from the `data` folder of the original, which is not in this
+  repository (Tobias has it). Do not edit the files by hand.
+
+## Facts that are easy to miss
+
+- The content is that of the last version (2011-2015): the ship is red and shots have tails. The trailer and the
+  screenshots are older: blue ship, round shots. The screenshots are also squeezed, 16:10 shown as 4:3.
+- `sumo.obj` was changed by accident in 2017; the converter takes the one in `player - kopia`.
+- `standard.fx` in the last data folder is a debug version without light. The one from 2011 is what is ported.
+- `(0.93, 0.94, 0.94, 1.0)` without `float4` in the .fx files is a comma expression: its value is 1.0.
+- Bosses' time runs three times as fast for a player who does not shoot. That is a rule, and one way to the other
+  ending: finish the game without hurting anyone.
+- The first level has two pages before it (an ability and a message), and the message takes two clicks.
+- Level 10 has no waves, only the boss.
+- The original shows long lines of the briefing cut off at 800x600; here they are wrapped.
+- "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
+
+## Tests
+
+Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them before a push:
+
+    python tests/test_model.py              # plays the rules through all levels, two loops
+    python tests/test_ui.py [folder]        # mouse, keyboard and touch, from the menu to the highscores
+    python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
+
+To play it here: `python -m http.server -d docs` and open http://localhost:8000.

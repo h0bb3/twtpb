@@ -1,0 +1,358 @@
+// Input.cpp and InputDevice.cpp: keyboard, mouse, gamepad and touch, read once a frame.
+// Mouse buttons are keys too, as in the original: Mouse0 fires and Mouse2 uses the ability.
+import { WIDTH, HEIGHT } from '../model/common.js';
+
+const FIRST_REPEAT = 0.3, REPEAT = 0.1;
+const TOUCH_SPEED = 1.4;		// the ship moves a little more than the finger
+const STICK = 1000, DEADZONE = 200;
+
+export const DEFAULTS = {
+	mouse: { mouseSensitivity: 1 },
+	keyboard: {
+		kbdLeft: 'ArrowLeft', kbdRight: 'ArrowRight', kbdUp: 'ArrowUp', kbdDown: 'ArrowDown',
+		kbdPrev: 'KeyA', kbdNext: 'KeyS', kbdFire: 'Space', kbdAbility: 'ControlLeft',
+		kbdSetRapidFire: 'KeyZ', kbdSetRegeneration: 'KeyX', kbdSetTimeWarp: 'KeyC', kbdSetMissiles: 'KeyV',
+		kbdSensitivity: 1,
+	},
+	pad: {
+		padXAxis: 0, padYAxis: 1, padFire: 4, padAbility: 5,
+		padSetRapidFire: 0, padSetRegeneration: 1, padSetTimeWarp: 2, padSetMissiles: 3, padSensitivity: 1,
+	},
+};
+
+const KEY_NAMES = {
+	ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space',
+	ControlLeft: 'Ctrl', ControlRight: 'Right Ctrl', ShiftLeft: 'Shift', ShiftRight: 'Right Shift',
+	AltLeft: 'Alt', AltRight: 'Right Alt', Mouse1: 'Middle Button', Mouse2: 'Right Button',
+};
+const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'Left Stick', 'Right Stick',
+	'Up', 'Down', 'Left', 'Right', 'Home'];
+
+export class Input {
+	/** surface takes the pointer; canvas is the game's 800x600. */
+	constructor(surface, canvas, settings) {
+		this.surface = surface;
+		this.canvas = canvas;
+		this.settings = settings;
+		this.keys = new Map();		// code -> {isHeld, wasTapped, isDown, count, timer, isPressed, isReleased}
+		this.typed = '';
+		this.mouse = { x: -1, y: -1 };
+		this.mouseMoved = false;
+		this.moved = { x: 0, y: 0 };	// since the last frame, in the game's pixels
+		this.movement = { x: 0, y: 0 };
+		this.wheelSteps = 0;
+		this.wheel = 0;
+		this.isPlaying = false;		// the pointer steers the ship, and is not an arrow
+		this.spent = new Set();		// keys that were held when the game became a menu or the reverse
+		this.touches = new Map();
+		this.usesTouch = false;
+		this.taps = [];
+		this.isTapZone = () => false;	// places on the screen that are buttons also while playing
+		this.stick = { up: false, down: false, left: false, right: false };
+		this.stickPressed = {};
+		this.padButton = -1;
+		this.padButtonPressed = -1;
+		this.unlockedAt = -Infinity;
+		this.onPointerLost = () => {};
+		this.onFirstUse = () => {};
+		this.listen();
+	}
+
+	listen() {
+		const { surface } = this;
+		addEventListener('keydown', e => {
+			this.onFirstUse();
+			if (e.target instanceof HTMLInputElement) return;
+			if (e.metaKey || /^F\d+$/.test(e.key)) return;
+			e.preventDefault();
+			if (e.repeat) return;
+			this.hold(e.code);
+			if (e.key.length === 1 && !e.ctrlKey && !e.altKey) this.typed += e.key;
+		});
+		addEventListener('keyup', e => this.release(e.code));
+		addEventListener('blur', () => this.releaseAll());
+
+		surface.addEventListener('contextmenu', e => e.preventDefault());
+		surface.addEventListener('wheel', e => {
+			e.preventDefault();
+			this.wheelSteps -= Math.sign(e.deltaY);
+		}, { passive: false });
+		surface.addEventListener('pointerdown', e => this.pointerDown(e));
+		addEventListener('pointermove', e => this.pointerMove(e));
+		addEventListener('pointerup', e => this.pointerUp(e));
+		addEventListener('pointercancel', e => this.pointerUp(e));
+
+		document.addEventListener('pointerlockchange', () => {
+			if (document.pointerLockElement) {
+				if (!this.isPlaying) document.exitPointerLock();
+			} else if (this.isPlaying) {
+				this.unlockedAt = performance.now();
+				this.onPointerLost();
+			}
+		});
+		document.addEventListener('pointerlockerror', () => {});
+	}
+
+	// ---- events ----
+
+	key(code) {
+		let key = this.keys.get(code);
+		if (!key) {
+			key = { isHeld: false, wasTapped: false, isDown: false, count: 0, timer: 0, isPressed: false, isReleased: false };
+			this.keys.set(code, key);
+		}
+		return key;
+	}
+
+	hold(code) {
+		const key = this.key(code);
+		key.isHeld = true;
+		key.wasTapped = true;	// counts also when it is released before the next frame
+	}
+
+	release(code) {
+		this.key(code).isHeld = false;
+		this.spent.delete(code);
+	}
+
+	/** What is held now means nothing until it is pressed again: the last shot must not press a button in the menu. */
+	spendAll() {
+		for (const [code, key] of this.keys) {
+			if (key.isHeld) this.spent.add(code);
+			key.isHeld = key.wasTapped = key.isDown = key.isPressed = key.isReleased = false;
+			key.count = 0;
+		}
+	}
+
+	releaseAll() {
+		for (const key of this.keys.values()) key.isHeld = false;
+		this.touches.clear();
+	}
+
+	toGame(e) {
+		const r = this.canvas.getBoundingClientRect();
+		return { x: (e.clientX - r.left) / r.width * WIDTH, y: (e.clientY - r.top) / r.height * HEIGHT };
+	}
+
+	pointerDown(e) {
+		this.onFirstUse();
+		if (e.pointerType === 'touch') {
+			this.usesTouch = true;
+			const at = this.toGame(e);
+			if (this.isPlaying && this.isTapZone(at)) {
+				this.taps.push(at);
+				return;
+			}
+			const code = this.touches.size === 0 ? 'Mouse0' : 'Mouse2';
+			this.touches.set(e.pointerId, { ...at, code, steers: code === 'Mouse0' });
+			this.mouse = at;
+			this.mouseMoved = true;
+			this.hold(code);
+			return;
+		}
+		this.usesTouch = false;
+		if (!document.pointerLockElement) {
+			this.mouse = this.toGame(e);
+			this.mouseMoved = true;
+			if (this.isPlaying) this.lockPointer();
+		}
+		this.hold(`Mouse${e.button}`);
+	}
+
+	pointerMove(e) {
+		if (e.pointerType === 'touch') {
+			const touch = this.touches.get(e.pointerId);
+			if (!touch) return;
+			const at = this.toGame(e);
+			if (touch.steers) {
+				this.moved.x += (at.x - touch.x) * TOUCH_SPEED;
+				this.moved.y += (at.y - touch.y) * TOUCH_SPEED;
+			}
+			touch.x = at.x; touch.y = at.y;
+			if (!this.isPlaying) this.mouse = at;
+			return;
+		}
+		const r = this.canvas.getBoundingClientRect(), s = this.settings.mouseSensitivity;
+		if (this.isPlaying) {
+			for (const m of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
+				this.moved.x += m.movementX / r.width * WIDTH * s;
+				this.moved.y += m.movementY / r.height * HEIGHT * s;
+			}
+		}
+		if (!document.pointerLockElement) {
+			this.mouse = this.toGame(e);
+			this.mouseMoved = true;
+		}
+		// a second button pressed while the first is held gives a move, not a down
+		for (const [bit, code] of [[1, 'Mouse0'], [2, 'Mouse2'], [4, 'Mouse1']]) {
+			const isHeld = (e.buttons & bit) !== 0;
+			if (!isHeld) this.spent.delete(code);
+			if (isHeld && !this.key(code).isHeld && !this.spent.has(code)) this.hold(code);
+			else if (!isHeld && this.key(code).isHeld) this.release(code);
+		}
+	}
+
+	pointerUp(e) {
+		if (e.pointerType === 'touch') {
+			const touch = this.touches.get(e.pointerId);
+			if (!touch) return;
+			this.touches.delete(e.pointerId);
+			this.release(touch.code);
+			return;
+		}
+		if (!document.pointerLockElement) this.mouse = this.toGame(e);
+		for (const code of ['Mouse0', 'Mouse1', 'Mouse2']) this.release(code);
+	}
+
+	lockPointer() {
+		if (this.usesTouch || document.pointerLockElement || !this.surface.requestPointerLock) return;
+		try {
+			// refused without a click, or just after Esc: the mouse then steers as long as it is over the page
+			this.surface.requestPointerLock()?.catch?.(() => {});
+		} catch { /* the same */ }
+	}
+
+	/** isPlaying: the pointer is hidden and steers. */
+	setPlaying(isPlaying) {
+		if (isPlaying === this.isPlaying) return;
+		this.isPlaying = isPlaying;
+		this.surface.style.cursor = isPlaying ? 'none' : '';
+		this.moved.x = this.moved.y = 0;
+		if (isPlaying) {
+			this.lockPointer();
+			return;
+		}
+		this.spendAll();
+		this.mouse = { x: -1, y: -1 };	// it has not been seen since it became the ship
+		if (document.pointerLockElement) document.exitPointerLock();
+	}
+
+	// ---- once a frame ----
+
+	update(dt) {
+		for (const key of this.keys.values()) {
+			const wasDown = key.isDown;
+			key.isDown = key.isHeld || key.wasTapped;
+			key.wasTapped = false;
+			key.isReleased = wasDown && !key.isDown;
+			key.isPressed = false;
+			if (!key.isDown) {
+				key.count = 0;
+				continue;
+			}
+			key.timer -= dt;
+			if (key.count === 0 || key.timer < 0) {
+				key.timer = key.count === 0 ? FIRST_REPEAT : REPEAT;
+				key.count++;
+				key.isPressed = true;
+			}
+		}
+		this.movement = this.moved;
+		this.moved = { x: 0, y: 0 };
+		this.wheel = this.wheelSteps;
+		this.wheelSteps = 0;
+		this.text = this.typed;
+		this.typed = '';
+		this.hasMouseMoved = this.mouseMoved;
+		this.mouseMoved = false;
+		this.tapped = this.taps;
+		this.taps = [];
+		this.updatePad();
+	}
+
+	isDown(code) { return this.keys.get(code)?.isDown === true; }
+	/** Just pressed, and again and again while held. */
+	isPressed(code) { return this.keys.get(code)?.isPressed === true; }
+	/** Just released. */
+	isClicked(code) { return this.keys.get(code)?.isReleased === true; }
+	/** Just pressed, without repeats. */
+	isFirstPress(code) { return this.isPressed(code) && this.keys.get(code).count === 1; }
+	firstPressed() {
+		for (const [code, key] of this.keys) if (key.isPressed && key.count === 1) return code;
+		return null;
+	}
+
+	static keyName(code) { return KEY_NAMES[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num '); }
+
+	// ---- the gamepad ----
+
+	updatePad() {
+		this.pad = null;
+		try {
+			for (const pad of navigator.getGamepads?.() ?? []) if (pad && pad.connected) { this.pad = pad; break; }
+		} catch { /* not allowed in this frame */ }
+
+		// the stick as four keys, with some slack
+		const x = this.padAxis(this.settings.padXAxis), y = this.padAxis(this.settings.padYAxis);
+		for (const [name, value] of [['up', -y], ['down', y], ['left', -x], ['right', x]]) {
+			const isOn = value > (this.stick[name] ? 200 : 500);
+			this.stickPressed[name] = isOn && !this.stick[name];
+			this.stick[name] = isOn;
+		}
+
+		this.padButtonPressed = -1;
+		if (this.padButton >= 0) {
+			if (!this.isPadDown(this.padButton)) this.padButton = -1;
+		} else {
+			const ix = this.firstPadButton();
+			if (ix >= 0 && !(ix >= 12 && ix <= 15)) this.padButton = this.padButtonPressed = ix;
+		}
+	}
+
+	/** -1000..1000; the cross of a standard gamepad works as its stick. */
+	padAxis(ix) {
+		if (!this.pad) return 0;
+		let value = (this.pad.axes[ix] ?? 0) * STICK;
+		if (this.pad.mapping === 'standard') {
+			if (ix === this.settings.padXAxis) value += (this.isPadDown(15) - this.isPadDown(14)) * STICK;
+			if (ix === this.settings.padYAxis) value += (this.isPadDown(13) - this.isPadDown(12)) * STICK;
+		}
+		return Math.min(Math.max(value, -STICK), STICK);
+	}
+
+	isPadDown(ix) { return this.pad?.buttons[ix]?.pressed === true; }
+	firstPadButton() { return this.pad ? this.pad.buttons.findIndex(b => b.pressed) : -1; }
+	firstPadAxis() { return this.pad ? this.pad.axes.findIndex(a => Math.abs(a) > 0.5) : -1; }
+	padButtonName(ix) { return (this.pad?.mapping === 'standard' && PAD_NAMES[ix]) || `Button ${ix + 1}`; }
+	padAxisName(ix) {
+		return (this.pad?.mapping === 'standard' && ['Left X', 'Left Y', 'Right X', 'Right Y'][ix]) || `Axis ${ix + 1}`;
+	}
+
+	// ---- what it means ----
+
+	isUp() { return this.isPressed(this.settings.kbdUp) || this.isPressed('ArrowUp') || this.stickPressed.up; }
+	isDownwards() { return this.isPressed(this.settings.kbdDown) || this.isPressed('ArrowDown') || this.stickPressed.down; }
+	isLeft() { return this.isPressed(this.settings.kbdLeft) || this.isPressed('ArrowLeft') || this.stickPressed.left; }
+	isRight() { return this.isPressed(this.settings.kbdRight) || this.isPressed('ArrowRight') || this.stickPressed.right; }
+
+	isFiring() {
+		return this.isDown('Mouse0') || this.isDown(this.settings.kbdFire) || this.isPadDown(this.settings.padFire);
+	}
+	isUsingAbility() {
+		return this.isDown('Mouse2') || this.isDown(this.settings.kbdAbility) || this.isPadDown(this.settings.padAbility);
+	}
+	/** The ability a key or button chooses now, 1..4, or 0. */
+	chosenAbility() {
+		const s = this.settings;
+		const names = ['SetRapidFire', 'SetRegeneration', 'SetTimeWarp', 'SetMissiles'];
+		let chosen = 0;
+		names.forEach((name, i) => {
+			if (this.isDown(s[`kbd${name}`]) || this.isPadDown(s[`pad${name}`])) chosen = i + 1;
+		});
+		return chosen;
+	}
+
+	/** How far keys and stick move the ship in dt seconds, in the game's pixels. */
+	steer(dt) {
+		const s = this.settings, speed = 0.4 * dt * s.kbdSensitivity;
+		let x = (this.isDown(s.kbdRight) - this.isDown(s.kbdLeft)) * speed;
+		let y = (this.isDown(s.kbdDown) - this.isDown(s.kbdUp)) * speed;
+		const px = this.padAxis(s.padXAxis), py = this.padAxis(s.padYAxis), length = Math.hypot(px, py);
+		if (length > DEADZONE) {
+			const f = (length - DEADZONE) / length * dt * 0.0005 * s.padSensitivity;
+			x += px * f;
+			y += py * f;
+		}
+		return { x: x * WIDTH, y: y * HEIGHT };
+	}
+}

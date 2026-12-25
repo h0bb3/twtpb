@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T.W.T.P.B. - They Want Their Planet Back</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="The frantic arcade shooter T.W.T.P.B. from Spell of Play Studios (2007-2011), playable in the browser.">
+<meta name="theme-color" content="#000407">
+<link rel="icon" href="icon.png">
+<style>
+	html, body { margin: 0; height: 100%; background: #000407; overflow: hidden; }
+	#surface {
+		position: fixed; inset: 0; display: grid; place-items: center;
+		touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+	}
+	#stage { position: relative; overflow: hidden; }
+	#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+	#status {
+		position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center;
+		font: bold 14px Verdana, "DejaVu Sans", Geneva, sans-serif; color: #9ab;
+	}
+	#name { position: fixed; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; gap: 8px; }
+	#name[hidden] { display: none; }
+	#name input, #name button { font: bold 16px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d; padding: 8px; }
+	/* on a phone held upright the hand has the room below the picture */
+	@media (orientation: portrait) and (pointer: coarse) {
+		#surface { align-items: start; padding-top: max(env(safe-area-inset-top), 8vh); }
+	}
+</style>
+</head>
+<body>
+<div id="surface">
+	<div id="stage">
+		<canvas id="game"></canvas>
+		<canvas id="text"></canvas>
+		<div id="status">0 %</div>
+	</div>
+</div>
+<form id="name" hidden><input maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your name"><button>OK</button></form>
+<noscript>The game needs JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

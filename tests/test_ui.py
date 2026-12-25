@@ -1,0 +1,247 @@
+"""Clicks and plays through the game as a person does, in Chrome.
+
+    python tests/test_ui.py [folder for pictures]
+"""
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from browser import page
+
+SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+
+
+class Player:
+    """What a person can do, and a look at how it went."""
+
+    def __init__(self, tab, prefix):
+        self.tab, self.prefix = tab, prefix
+        tab.wait_for_function('globalThis.twtpb', timeout=30000)
+        tab.wait_for_timeout(300)
+
+    def wait(self, ms=150):
+        self.tab.wait_for_timeout(ms)
+
+    def shot(self, name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            self.tab.screenshot(path=SHOTS / f'{self.prefix}_{name}.png')
+
+    def at(self, x, y):
+        r = self.tab.evaluate("(({x, y, width, height}) => [x, y, width, height])(document.getElementById('game').getBoundingClientRect())")
+        return r[0] + x / 800 * r[2], r[1] + y / 600 * r[3]
+
+    def click(self, x, y):
+        p = self.at(x, y)
+        self.tab.mouse.move(*p)
+        self.wait(60)
+        self.tab.mouse.down()
+        self.wait(60)
+        self.tab.mouse.up()
+        self.wait()
+
+    def tap(self, x, y):
+        self.tab.touchscreen.tap(*self.at(x, y))
+        self.wait()
+
+    def press(self, key):
+        self.tab.keyboard.down(key)
+        self.wait(60)
+        self.tab.keyboard.up(key)
+        self.wait()
+
+    def ask(self, script):
+        return self.tab.evaluate(f'(({{model, controller, input, audio}}) => {script})(twtpb)')
+
+    def state(self):
+        return self.ask('model.getState() + (model.isPaused ? " paused" : "")')
+
+    def expect(self, script, wanted):
+        got = self.ask(script)
+        assert got == wanted, f'{self.prefix}: {script} is {got!r}, not {wanted!r}'
+
+    def is_state(self, wanted):
+        got = self.state()
+        assert got == wanted, f'{self.prefix}: the game is {got}, not {wanted}'
+
+    def die(self):
+        """Loses all lives, with some points."""
+        self.ask('{ model.player.score = 12300; model.player.life = 0; controller.briefingButton.reset(); }')
+        for _ in range(40):
+            self.ask('{ if (model.getState() === "Playing") { model.player.shield = 0; model.player.damage(1e9, model.levelTime); } }')
+            self.wait(100)
+            if self.state() != 'Playing':
+                return
+
+
+def mouse(p):
+    p.press('Escape')
+    p.shot('menu')
+    p.click(400, 162)
+    p.shot('difficulty')
+    p.click(400, 432)
+    p.shot('jumpgates')
+    p.click(155, 282)
+    p.is_state('WaitingForNextLevel')
+    p.wait(1200)
+    p.shot('ability')
+    p.click(400, 300)
+    p.click(400, 300)
+    p.wait(300)
+    p.shot('briefing')
+    p.click(400, 300)
+    p.is_state('Playing')
+    before = p.ask('model.player.pos.x')
+    x, y = p.at(300, 300)
+    p.tab.mouse.move(x, y)
+    p.wait()
+    moved = p.ask('model.player.pos.x') - before
+    assert moved < -50, f'the mouse moved the ship {moved}'
+    p.tab.mouse.down()
+    p.wait(700)
+    p.shot('playing')
+    assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
+    p.tab.mouse.up()
+    p.press('Escape')
+    p.is_state('Playing paused')
+    p.shot('paused')
+    p.click(400, 162)
+    p.is_state('Playing')
+    p.die()
+    p.is_state('WaitingForName')
+    p.tab.keyboard.type('Some 1!', delay=40)
+    p.wait()
+    p.shot('name')
+    p.press('Enter')
+    p.is_state('Starting')
+    p.shot('scores')
+    kept = p.tab.evaluate('JSON.parse(localStorage.twtpb).scores')
+    assert kept == [{'name': 'Some1', 'score': 12300}], kept
+    # with a full list a low score is not remembered
+    p.press('Escape')
+    p.ask('{ const { list } = controller.core.scores; while (list.length < 100) list.push({ name: "x", score: 12301 - list.length }); list.forEach(s => s.score += 20000); }')
+    p.click(400, 162); p.click(400, 432); p.click(155, 282)
+    p.click(400, 300); p.click(400, 300); p.click(400, 300)
+    p.is_state('Playing')
+    p.die()
+    p.is_state('GameOver')
+    p.shot('gameover')
+    p.click(300, 300)
+    p.is_state('Starting')
+
+
+def keyboard(p):
+    p.press('Escape')
+    for name, downs in [('scores', 1), ('options', 2), ('credits', 3)]:
+        for _ in range(downs):
+            p.press('ArrowDown')
+        p.press('Enter')
+        if name == 'credits':
+            p.wait(3000)
+        p.shot(name)
+        p.press('Escape')
+        for _ in range(downs):
+            p.press('ArrowUp')
+    # options, with the pages below
+    p.press('ArrowDown'); p.press('ArrowDown'); p.press('Enter')
+    p.press('Enter'); p.shot('graphics')
+    p.press('Enter'); p.shot('lod')
+    p.press('ArrowLeft'); p.press('Enter')
+    p.expect('controller.core.settings.levelOfDetail', 1)
+    p.press('Escape'); p.press('ArrowDown'); p.press('Enter'); p.shot('display')
+    p.press('Escape'); p.press('Escape')
+    p.press('ArrowDown'); p.press('Enter'); p.shot('sound')
+    p.press('ArrowLeft')
+    p.expect('Math.round(controller.core.settings.musicVolume * 100)', 99)
+    p.press('Escape')
+    p.press('ArrowDown'); p.press('Enter'); p.shot('controls')
+    p.press('Enter'); p.shot('mouse')
+    p.press('Escape'); p.press('ArrowDown'); p.press('Enter'); p.shot('keyboard')
+    p.press('Enter'); p.press('j')
+    p.expect('controller.core.settings.kbdLeft', 'KeyJ')
+    p.shot('bound')
+    for _ in range(4):
+        p.press('Escape')
+    p.is_state('Starting')
+    # start with the keys only
+    p.press('ArrowUp'); p.press('ArrowUp'); p.press('Enter'); p.press('ArrowRight'); p.press('Enter')
+    p.shot('jumpgates')
+    p.press('Enter')
+    p.is_state('WaitingForNextLevel')
+    p.press('Space'); p.press('Space'); p.press('Space')
+    p.is_state('Playing')
+    before = p.ask('model.player.pos.x')
+    p.tab.keyboard.down('j')
+    p.wait(400)
+    p.tab.keyboard.up('j')
+    moved = p.ask('model.player.pos.x') - before
+    assert -250 < moved < -60, f'the key moved the ship {moved}'
+    # the next level's briefing, with the new ability
+    p.ask('{ model.player.score = 100; }')
+
+
+def touch(p):
+    p.tap(400, 300)
+    p.shot('menu')
+    p.tap(400, 162)
+    p.tap(400, 432)
+    p.tap(155, 282)
+    p.is_state('WaitingForNextLevel')
+    p.wait(800)
+    p.shot('briefing')
+    p.tap(400, 300); p.tap(400, 300); p.tap(400, 300)
+    p.is_state('Playing')
+    p.shot('playing')
+    cdp = p.tab.context.new_cdp_session(p.tab)
+    x, y = p.at(400, 580)	# also below the picture
+    before = p.ask('model.player.pos.y')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+    for i in range(1, 6):
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y - i * 15}]})
+        p.wait(30)
+    p.wait(300)
+    assert p.ask('model.player.pos.y') < before - 50, 'the finger did not move the ship'
+    assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    p.shot('moved')
+    p.tap(766, 60)
+    p.is_state('Playing paused')
+    p.tap(400, 162)
+    p.is_state('Playing')
+    p.die()
+    p.is_state('WaitingForName')
+    p.wait()
+    p.tab.locator('#name input').fill('Finger')
+    p.shot('name')
+    p.tab.locator('#name button').tap()
+    p.wait()
+    p.is_state('Starting')
+    assert p.tab.evaluate('JSON.parse(localStorage.twtpb).scores[0].name') == 'Finger'
+
+
+PEOPLE = {
+    'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
+    'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
+    'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+}
+
+
+def run(name):
+    play, options = PEOPLE[name]
+    with page(args=['--use-angle=d3d11'], **options) as (tab, problems):
+        try:
+            play(Player(tab, name))
+        except Exception as error:
+            if SHOTS:
+                tab.screenshot(path=SHOTS / f'{name}_failed.png')
+            problems.append(f'{type(error).__name__}: {error}')
+        return name, list(problems)
+
+
+if __name__ == '__main__':
+    failed = False
+    with ProcessPoolExecutor(3) as pool:
+        for name, problems in pool.map(run, PEOPLE):
+            print(name, 'ok' if not problems else '\n  '.join(['FAILED', *problems]))
+            failed |= bool(problems)
+    sys.exit(failed)
