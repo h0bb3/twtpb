@@ -122,6 +122,7 @@ export class GameController {
 	cancelName() {
 		this.model.endGame();
 		this.menu.reset();
+		this.core.input.spendAll();		// a button that is held must not press one in the menu
 	}
 
 	/** The middle of an ability's icon at the top. */
@@ -266,6 +267,10 @@ export class GameController {
 		else if (state === State.GameOver) this.doGameOver();
 		else if (state === State.GameCompleted) this.doEpilogue(dt);
 		if (state !== State.WaitingForName) this.core.nameField.hide();
+		if (state !== State.GameCompleted) {
+			this.epilogueY = 610;
+			this.epilogueButton.reset();
+		}
 	}
 
 	doMenu(dt) {
@@ -350,7 +355,7 @@ export class GameController {
 	doName() {
 		const { gameView: view, text, strings, input, scores, nameField } = this.core, { model, menu } = this;
 		view.staticBackground(this.time);
-		if (input.usesTouch) {
+		if (input.usesTouch || nameField.isShown) {		// also when a mouse has been used since
 			nameField.show(this.playerName);
 			this.playerName = nameField.value;
 		} else {
@@ -390,9 +395,6 @@ export class GameController {
 		const end = this.menu.drawCredits(y + 30 + height + EPILOGUE_GAP, this.time);
 		this.epilogueY -= dt * 20;
 		if (end < 0) this.epilogueY = 610;
-		if (this.epilogueButton.update(input.isFiring())) {
-			this.model.endGame();
-			this.epilogueY = 610;
-		}
+		if (this.epilogueButton.update(input.isFiring())) this.model.endGame();
 	}
 }

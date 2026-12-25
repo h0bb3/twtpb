@@ -110,12 +110,15 @@ EPILOGUE = '''() => {
 		texts = [];
 		const before = controller.epilogueY;
 		controller.doEpilogue(0.1);
-		const peace = texts.findLast(t => t.s === 'Peace Out!'), story = texts.filter(t => t.y <= peace.y);
+		const peace = texts.findLast(t => t.s === 'Peace Out!'), story = texts.filter(t => t.y <= peace.y + 2);	// and its shadow
 		out.left = Math.min(out.left, ...story.map(t => t.left));
 		out.right = Math.max(out.right, ...story.map(t => t.right));
 		out.gap = Math.min(out.gap, logo - half - peace.y);
+		if (i === 400) out.words = story.map(t => t.s).join(' ');
 		if (controller.epilogueY > before) { out.lastEnd = Math.max(...texts.map(t => t.y)); break; }
 	}
+	const { EPILOGUE_HEADLINE: head, EPILOGUE_TEXT: body } = controller.core.strings, plain = s => s.split(/\\s+/).filter(Boolean).join(' ');
+	out.isWhole = plain(out.words) === plain(`${head} ${head} ${body} ${body}`);	// a shadow and a text of each
 	Object.assign(c, { fillText: real.fill });
 	gameView.logo = real.logo;
 	controller.draw = real.draw;
@@ -130,12 +133,18 @@ def epilogue(p):
     got = p.tab.evaluate(EPILOGUE)
     assert got['left'] >= 99 and got['right'] <= 701, f'the epilogue is too wide: {got}'
     assert got['gap'] > 20, f'the logo is on the text: {got}'
-    assert got['lastEnd'] is not None and got['lastEnd'] < 5, f'the credits did not leave the picture: {got}'
+    assert got['lastEnd'] is not None and got['lastEnd'] < -3, f'the credits did not leave the picture: {got}'
     for name, y in (('text', 200), ('credits', -100)):
         p.ask(f'{{ controller.epilogueY = {y}; }}')
         p.wait()
         p.shot(name)
+    assert got['isWhole'], f'not all of the epilogue: {got}'
     p.is_state('GameCompleted')
+    p.press('Escape')
+    p.is_state('Starting')
+    p.expect('controller.epilogueY', 610)   # the next time it begins from the start
+    p.ask('''{ model.startGame(0, 1); model.nextLevel(); model.loopCount = 1; model.isAgressive = false; model.player.score = 0; }''')
+    p.wait()
     p.click(400, 300)
     p.is_state('Starting')
 
@@ -160,13 +169,39 @@ def cancel(p):
     p.press('Tab'); p.press('Tab')
     p.press('Enter')    # on Cancel: it must not mean OK
     is_cancelled(p)
+    lose(p, tap=True)
+    p.press('Tab')
+    p.press('Escape')   # on OK
+    is_cancelled(p)
+    # Esc and Enter before the same frame: the cancelled name must not be kept with the next score, made with a mouse
+    lose(p, tap=True)
+    p.tab.locator('#name input').fill('Discard')
+    p.tab.evaluate('''() => { const form = document.getElementById('name');
+        form.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        form.requestSubmit(); }''')
+    is_cancelled(p)
+    lose(p)
+    p.is_state('WaitingForName')
+    p.press('Escape')
+    is_cancelled(p)
+    # the field that is seen is the one that counts, also after a click with a mouse beside it
+    lose(p, tap=True)
+    p.tab.locator('#name input').fill('First')
+    p.click(400, 100)
+    p.tab.locator('#name input').fill('Second')
+    p.tab.locator('#name button', has_text='OK').click()
+    p.wait()
+    p.expect('controller.core.scores.list[0].name', 'Second')
 
 
 def cancel_keys(p):
     p.press('Escape')
     lose(p)
     p.tab.keyboard.type('Nobody', delay=40)
+    p.tab.mouse.move(*p.at(400, 162))
+    p.tab.mouse.down()
     p.press('Escape')
+    p.tab.mouse.up()    # over a button of the menu
     is_cancelled(p)
 
 

@@ -101,14 +101,16 @@ class NameField {
 			this.isCancelled = true;
 		});
 	}
+	get isShown() { return !this.form.hidden; }
 	get value() { return this.field.value.replace(/[^A-Za-z0-9]/g, ''); }
 	show(value) {
 		if (!this.form.hidden) return;
-		this.form.hidden = this.isSubmitted = this.isCancelled = false;
+		this.form.hidden = false;
 		this.field.value = value;
 		this.field.focus();
 	}
 	hide() {
+		this.isSubmitted = this.isCancelled = false;	// both can come before the same frame
 		if (this.form.hidden) return;
 		this.form.hidden = true;
 		this.field.blur();
