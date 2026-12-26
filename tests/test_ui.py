@@ -3,6 +3,7 @@
     python tests/test_ui.py [folder for pictures]
 """
 import sys
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -14,9 +15,10 @@ SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 class Player:
     """What a person can do, and a look at how it went."""
 
-    def __init__(self, tab, prefix):
+    def __init__(self, tab, prefix, is_loaded=True):
         self.tab, self.prefix = tab, prefix
-        wait_for_game(tab)
+        if is_loaded:
+            wait_for_game(tab)
 
     def wait(self, ms=150):
         self.tab.wait_for_timeout(ms)
@@ -745,8 +747,12 @@ def pad(p):
     # the browser takes the graphics and gives them back: the game goes on
     score = p.ask('model.player.score = 4200')
     p.tab.evaluate('(globalThis.loss = twtpb.gameView.gfx.gl.getExtension("WEBGL_lose_context")).loseContext()')
+    p.tab.locator('#status', has_text='Restoring graphics…').wait_for()
     p.wait(300)
+    p.is_state('Playing paused')
+    p.shot('lost')
     p.tab.evaluate('loss.restoreContext()')
+    p.tab.locator('#status').wait_for(state='hidden')
     p.wait(300)
     p.is_state('Playing paused')
     p.expect('model.player.score', score)
@@ -758,7 +764,117 @@ def pad(p):
     p.shot('restored_playing')
 
 
+def break_files(tab):
+    """The network is down for some files, until tab.broken is empty. tab.asked: how often each file was asked for."""
+    tab.broken, tab.asked = {'levels.json', 'sumo_diffuse.png', 'GuiClick.wav'}, Counter()
+
+    def answer(route):
+        name = route.request.url.rsplit('/', 1)[-1]
+        tab.asked[name] += 1
+        route.abort() if name in tab.broken else route.continue_()
+    tab.route('**/assets/**', answer)
+
+
+def retry(p):
+    """A file does not come: the player tries again, with a key or a finger, and gets the splash and the game."""
+    tab, button = p.tab, p.tab.locator('#retry')
+    button.wait_for()
+    assert tab.locator('#message').inner_text() == 'The game could not be loaded.'
+    p.wait(1000)    # what was on its way comes, and must not write over the message
+    assert tab.locator('#message').inner_text() == 'The game could not be loaded.'
+    p.shot('failed')
+    is_touch = p.prefix.endswith('touch')
+    if is_touch:
+        box, size = button.bounding_box(), tab.viewport_size
+        assert box['x'] >= 0 and box['x'] + box['width'] <= size['width'] and box['height'] >= 30, box
+        button.tap()
+    else:
+        tab.mouse.click(5, 5)   # the button loses the focus, and Tab finds it again
+        tab.keyboard.press('Tab')
+        assert tab.evaluate('document.activeElement.id') == 'retry'
+        tab.keyboard.press('Enter')
+    p.wait(1000)
+    button.wait_for()   # still broken
+    assert tab.asked['levels.json'] == 2, tab.asked
+    tab.broken.clear()
+    if is_touch:
+        button.tap()
+    else:
+        button.click()
+    tab.wait_for_function('globalThis.twtpb')
+    tab.locator('#status').wait_for(state='hidden')
+    p.wait(300)
+    p.expect('controller.menu.main', -1)
+    assert not tab.evaluate('Object.values(twtpb.audio.sounds).includes(undefined)') and p.ask('"GuiClick" in audio.sounds')
+    again = {name for name, count in tab.asked.items() if count > 1 and not name.endswith(('.ogg', '.m4a'))}
+    assert again == {'levels.json', 'sumo_diffuse.png', 'GuiClick.wav'}, f'read again: {again}'
+    p.expect('controller.core.gameView.gfx.kept.length', 12 + 4 + 4 * 3)
+    p.shot('splash')
+    # the click on the button did not skip the splash; this one does
+    p.expect('[...input.keys.values()].some(key => key.isDown || key.isReleased)', False)
+    wait_for_game(tab)
+    if is_touch:
+        p.tap(400, 300)
+        lose(p, tap=True)
+    else:
+        p.press('Escape')
+        lose(p)
+
+
+def no_webgl(tab):
+    tab.add_init_script("""{ const real = HTMLCanvasElement.prototype.getContext;
+        globalThis.isWithout = true;
+        HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+            return kind === 'webgl2' && isWithout ? null : real.call(this, kind, ...rest); }; }""")
+
+
+def without_webgl(p):
+    p.tab.locator('#retry').wait_for()
+    assert p.tab.locator('#message').inner_text() == 'WebGL 2 is needed to play.'
+    p.shot('failed')
+    p.tab.evaluate('isWithout = false')
+    p.tab.keyboard.press('Space')   # the button has the focus
+    wait_for_game(p.tab)
+    assert p.tab.locator('#status').is_hidden()
+
+
+def hold_levels(tab):
+    tab.held = []
+    tab.route('**/levels.json', lambda route: tab.held.append(route))
+
+
+def lost_early(p):
+    """The graphics are lost while loading, and are still away when the game is there; and then once more in the splash."""
+    p.tab.wait_for_function("document.getElementById('message').textContent.length > 3")
+    p.tab.evaluate("""() => { globalThis.loss = document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context');
+        loss.loseContext(); }""")
+    p.wait(300)
+    assert '%' in p.tab.locator('#message').inner_text()
+    p.tab.held[0].continue_()
+    p.tab.wait_for_function('globalThis.twtpb')
+    for _ in range(2):
+        p.tab.locator('#status', has_text='Restoring graphics…').wait_for()
+        p.wait(300)
+        p.tab.evaluate('loss.restoreContext()')
+        p.tab.locator('#status').wait_for(state='hidden')
+        p.wait(200)
+        p.expect('controller.core.gameView.gfx.gl.getError()', 0)
+        p.shot('restored')
+        p.tab.evaluate('loss.loseContext()')
+    p.tab.evaluate('setTimeout(() => loss.restoreContext(), 300)')
+    wait_for_game(p.tab)
+    p.press('Escape')
+    lose(p)
+
+
+# those who come before the game is loaded, and what is wrong then
+EARLY = {'retry': break_files, 'retry_touch': break_files, 'without_webgl': no_webgl, 'lost_early': hold_levels}
+
 PEOPLE = {
+    'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
+    'retry_touch': (retry, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'without_webgl': (without_webgl, {'viewport': {'width': 800, 'height': 600}}),
+    'lost_early': (lost_early, {'viewport': {'width': 800, 'height': 600}}),
     'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
     'buttons': (buttons, {'viewport': {'width': 1000, 'height': 600}}),
@@ -775,14 +891,15 @@ PEOPLE = {
 
 def run(name):
     play, options = PEOPLE[name]
-    with page(args=['--use-angle=d3d11'], **options) as (tab, problems):
+    with page(args=['--use-angle=d3d11'], before=EARLY.get(name), **options) as (tab, problems):
         try:
-            play(Player(tab, name))
+            play(Player(tab, name, is_loaded=name not in EARLY))
         except Exception as error:
             if SHOTS:
                 tab.screenshot(path=SHOTS / f'{name}_failed.png')
             problems.append(f'{type(error).__name__}: {error}')
-        return name, list(problems)
+        # Chrome's own line about a file that did not come
+        return name, [s for s in problems if not (name.startswith('retry') and s.startswith('Failed to load resource'))]
 
 
 if __name__ == '__main__':

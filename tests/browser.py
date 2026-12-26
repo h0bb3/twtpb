@@ -29,8 +29,8 @@ class Server(ThreadingHTTPServer):
 
 
 @contextmanager
-def page(path='index.html', headless=True, args=(), **context_options):
-    """Yields (page, problems): problems collects script errors and console errors."""
+def page(path='index.html', headless=True, args=(), before=None, **context_options):
+    """Yields (page, problems): problems collects script errors and console errors. before(page) comes before it is opened."""
     server = Server(('127.0.0.1', 0), functools.partial(Handler, directory=str(DOCS)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     problems = []
@@ -40,6 +40,8 @@ def page(path='index.html', headless=True, args=(), **context_options):
             tab = browser.new_context(**context_options).new_page()
             tab.on('pageerror', lambda e: problems.append(f'{e.name}: {e.message}\n{e.stack}'))
             tab.on('console', lambda m: problems.append(m.text) if m.type == 'error' and 'favicon' not in m.location.get('url', '') else None)
+            if before:
+                before(tab)
             tab.goto(f'http://127.0.0.1:{server.server_port}/{path}')
             yield tab, problems
             browser.close()

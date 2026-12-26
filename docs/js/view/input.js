@@ -54,6 +54,7 @@ export class Input {
 		this.usesTouch = false;
 		this.taps = [];
 		this.isBinding = () => false;	// the menu waits for a key to bind, and takes any
+		this.isAway = () => false;		// the page has a button of its own to press, and the keys are the browser's
 		this.isTapZone = () => false;	// places on the screen that are buttons also while playing
 		this.stick = { up: false, down: false, left: false, right: false };
 		this.stickPressed = {};
@@ -72,7 +73,7 @@ export class Input {
 		const { surface } = this;
 		addEventListener('keydown', e => {
 			this.onFirstUse();
-			if (e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
+			if (this.isAway() || e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
 			if (e.metaKey || /^F\d+$/.test(e.key) || this.isBrowsers(e)) {
 				this.taken.delete(e.code);
 				return;

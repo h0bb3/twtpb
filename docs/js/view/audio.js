@@ -49,10 +49,10 @@ export class Audio {
 		return this.context.decodeAudioData(await response.arrayBuffer());
 	}
 
-	/** One promise for each sound. */
+	/** One promise for each sound. Those that are there already are not read again. */
 	loads(base) {
 		if (!this.context) return [];
-		return Object.keys(SOUNDS).map(async name => { this.sounds[name] = await this.load(`${base}sounds/${name}.wav`); });
+		return Object.keys(SOUNDS).map(async name => { this.sounds[name] ??= await this.load(`${base}sounds/${name}.wav`); });
 	}
 
 	/** The music comes when it comes: the game does not wait for it. */

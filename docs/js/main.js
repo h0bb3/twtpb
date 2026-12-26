@@ -35,27 +35,69 @@ function getImage(name) {
 	});
 }
 
-async function loadAssets(gfx, audio, onProgress) {
-	const textures = {}, icons = [], ships = [], files = {};
+const ICONS = [1, 2, 3, 4].map(i => `images/ability_${i}`);
+const JSONS = ['levels', 'sprites', 'strings', ...SHIPS.map(name => `ships/${name}`)];
+const IMAGES = [
+	...Object.values(TEXTURES).map(name => `images/${name}`), ...ICONS,
+	...SHIPS.flatMap(name => [`ships/${name}_diffuse`, `ships/${name}_specular`]),
+];
+
+/** files: what has come or is on its way, by name. After a failure, call again with the same: only the rest is read. */
+async function loadAssets(gfx, audio, files, onProgress) {
+	const read = (get, name) => {
+		if (!files.has(name)) {
+			const file = get(name);
+			files.set(name, file);
+			file.catch(() => files.delete(name));
+		}
+		return files.get(name);
+	};
 	const jobs = [
-		...Object.entries(TEXTURES).map(async ([key, name]) => {
-			textures[key] = gfx.texture(await getImage(`images/${name}`), { wrap: WRAPPED.has(key) });
-		}),
-		...[1, 2, 3, 4].map(async i => { icons[i - 1] = gfx.texture(await getImage(`images/ability_${i}`)); }),
-		...SHIPS.map(async (name, i) => {
-			const [ship, diffuse, specular] = await Promise.all([
-				getJson(`ships/${name}`), getImage(`ships/${name}_diffuse`), getImage(`ships/${name}_specular`),
-			]);
-			ships[i] = { ...ship, mesh: gfx.mesh(ship.vertices), diffuse: gfx.texture(diffuse), specular: gfx.texture(specular) };
-		}),
-		...['levels', 'sprites', 'strings'].map(async name => { files[name] = await getJson(name); }),
+		...JSONS.map(name => read(getJson, name)), ...IMAGES.map(name => read(getImage, name)),
 		// a sound that cannot be read must not stop the game
 		...audio.loads(BASE).map(job => job.catch(error => console.warn(error))),
 	];
-	let done = 0;
-	await Promise.all(jobs.map(job => job.then(() => onProgress(++done / jobs.length))));
-	return { textures, icons, ships, ...files };
+	let done = 0, isOver = false;
+	try {
+		await Promise.all(jobs.map(job => job.then(() => { if (!isOver) onProgress(++done / jobs.length); })));
+	} finally {
+		isOver = true;		// the others still come after one has failed
+	}
+
+	// only now, so that nothing is made twice on the graphics card
+	const file = Object.fromEntries(await Promise.all([...JSONS, ...IMAGES].map(async name => [name, await files.get(name)])));
+	return {
+		textures: Object.fromEntries(Object.entries(TEXTURES).map(([key, name]) =>
+			[key, gfx.texture(file[`images/${name}`], { wrap: WRAPPED.has(key) })])),
+		icons: ICONS.map(name => gfx.texture(file[name])),
+		ships: SHIPS.map(name => {
+			const ship = file[`ships/${name}`];
+			return {
+				...ship, mesh: gfx.mesh(ship.vertices),
+				diffuse: gfx.texture(file[`ships/${name}_diffuse`]), specular: gfx.texture(file[`ships/${name}_specular`]),
+			};
+		}),
+		levels: file.levels, sprites: file.sprites, strings: file.strings,
+	};
 }
+
+/** The line in the middle of the picture while there is no game to see. */
+const status = {
+	show(text) {
+		$('message').textContent = text;
+		$('status').hidden = false;
+	},
+	hide() { $('status').hidden = true; },
+	/** Shows what went wrong, and waits until the player wants to try again. */
+	async askRetry(text) {
+		const button = $('retry');
+		this.show(text);
+		button.hidden = false;
+		button.focus();
+		await new Promise(resolve => button.addEventListener('click', resolve, { once: true }));
+		button.hidden = true;
+	},
+};
 
 /** Splash.cpp: Spell of Play, and then the name of the game. */
 class Splash {
@@ -155,20 +197,25 @@ function fit(stage, canvases) {
 }
 
 async function main() {
-	const stage = $('stage'), canvas = $('game'), textCanvas = $('text'), status = $('status');
+	const stage = $('stage'), canvas = $('game'), textCanvas = $('text');
 	const saved = store.load();
 	const settings = {
 		levelOfDetail: 2, musicVolume: 1, soundVolume: 1,
 		...DEFAULTS.mouse, ...DEFAULTS.keyboard, ...DEFAULTS.pad, ...saved.settings,
 	};
 
-	let controller = null;
-	const gfx = new Gfx(canvas);
+	let controller = null, gfx = null;
+	const showRestoring = () => status.show('Restoring graphics…');
 	canvas.addEventListener('webglcontextlost', e => {
 		e.preventDefault();		// so that it comes back
-		controller?.pause();
+		if (!controller) return;	// still loading, and that is what the status says
+		controller.pause();
+		showRestoring();
 	});
-	canvas.addEventListener('webglcontextrestored', () => gfx.restore());
+	canvas.addEventListener('webglcontextrestored', () => {
+		gfx?.restore();
+		if (controller) status.hide();
+	});
 	const text = new TextLayer(textCanvas);
 	const resize = () => {
 		fit(stage, [canvas, textCanvas]);
@@ -181,8 +228,20 @@ async function main() {
 	const input = new Input($('surface'), canvas, settings);
 	input.onFirstUse = () => audio.unlock();
 
-	const assets = await loadAssets(gfx, audio, part => { status.textContent = `${Math.round(part * 100)} %`; });
-	status.remove();
+	input.isAway = () => !$('retry').hidden;
+
+	let assets = null;
+	for (const files = new Map(); !assets;) {
+		try {
+			gfx ??= new Gfx(canvas);
+			assets = await loadAssets(gfx, audio, files, part => status.show(`${Math.round(part * 100)} %`));
+		} catch (error) {
+			console.warn(error);
+			await status.askRetry(gfx ? 'The game could not be loaded.' : 'WebGL 2 is needed to play.');
+			input.spendAll();		// the click was for the button, and must not skip the splash
+			status.show('0 %');
+		}
+	}
 	audio.loadMusic(BASE);
 
 	const gameView = new GameView(gfx, assets, settings, audio);
@@ -201,6 +260,8 @@ async function main() {
 		},
 	};
 	controller = new GameController(core, model);
+	if (gfx.gl.isContextLost()) showRestoring();	// lost while loading
+	else status.hide();
 
 	addEventListener('blur', () => controller.loseFocus());
 	document.addEventListener('visibilitychange', () => {
@@ -240,5 +301,5 @@ async function main() {
 
 main().catch(error => {
 	console.error(error);
-	$('status').textContent = error.message;
+	status.show(error.message);
 });

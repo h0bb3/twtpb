@@ -62,7 +62,11 @@ Two things live here:
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 
 - Chrome can lose the WebGL context for a second just after it has started. The game then waits and makes everything
-  again (`Gfx.restore`), so everything on the graphics card must be made through `Gfx.keep`.
+  again (`Gfx.restore`), so everything on the graphics card must be made through `Gfx.keep`. `#status` says so meanwhile;
+  it is hidden, never removed. The context can also be lost while loading and still be away when the game is there.
+- A file that does not come gives **Try again** (`#retry`), which reads only what is missing. `loadAssets` therefore puts
+  nothing on the graphics card until all files are there. While the button is shown `Input.isAway` leaves the keys to the
+  browser, and `spendAll` afterwards keeps the click from skipping the splash.
 
 - NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the
   glow, the icons. `canAntialias` in `gfx.js` turns it off there only; Direct3D, Vulkan and Intel draw every frame right.
