@@ -74,6 +74,8 @@ export class Menu {
 		this.binding = NONE;	// the control that waits for a key or a button
 	}
 
+	/** A control of the keyboard waits for its key. */
+	get isBinding() { return this.controls === Controls.Keyboard && this.binding !== NONE; }
 	get isShowingCredits() { return this.main === Main.Credits; }
 	get isShowingScores() { return this.main === Main.Highscores; }
 

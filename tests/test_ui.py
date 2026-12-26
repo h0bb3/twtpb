@@ -461,6 +461,101 @@ def keyboard(p):
     p.ask('{ model.player.score = 100; }')
 
 
+def shortcuts(p):
+    """Ctrl and Alt with another key are the browser's, unless the game uses that key."""
+    # after the game's own listener: who got the key, and nothing really reloads or closes
+    p.tab.evaluate("""() => {
+        globalThis.taken = {};
+        addEventListener('keydown', e => { taken[e.code] = e.defaultPrevented; e.preventDefault(); });
+    }""")
+
+    def chord(modifiers, code, is_games):
+        for key in modifiers:
+            p.tab.keyboard.down(key)
+        p.tab.keyboard.down(code)
+        name = '+'.join([*modifiers, code])
+        assert p.tab.evaluate('c => taken[c]', code) is is_games, f'{name} went to the wrong one'
+        assert p.ask(f'input.key("{code}").isHeld') is is_games, f'{name} is held or not, wrongly'
+        for key in modifiers[:1]:    # Shift is only a key like the others
+            assert p.tab.evaluate('c => taken[c]', key), f'the game did not get {key}'
+        for key in [code, *reversed(modifiers)]:
+            p.tab.keyboard.up(key)
+        p.wait(60)
+
+    ctrl, alt = ['ControlLeft'], ['AltLeft']
+    browsers = [(ctrl, code) for code in ('KeyR', 'KeyW', 'KeyT', 'KeyL', 'Digit0', 'Equal', 'Minus')]
+    browsers += [(['ControlLeft', 'ShiftLeft'], 'KeyI'), (alt, 'ArrowLeft'), (alt, 'ArrowRight')]
+
+    p.press('Escape')
+    for keys, code in [*browsers, (ctrl, 'KeyS'), (ctrl, 'ArrowDown')]:
+        chord(keys, code, False)
+    p.expect('controller.menu.hot', 1)      # the menu has not moved
+    # a control that waits for its key takes any
+    p.ask('{ Object.assign(controller.menu, { main: 3, options: 2, controls: 1, binding: 7, hot: 7 }); }')
+    p.wait()
+    p.expect('controller.menu.isBinding', True)
+    p.press('ControlLeft')
+    p.expect('controller.core.settings.kbdAbility', 'ControlLeft')
+    p.expect('controller.menu.isBinding', False)
+    p.tab.keyboard.down('ControlLeft')      # held since before: the next key is the one
+    p.wait()
+    p.ask('{ controller.menu.binding = 7; }')
+    p.press('k')
+    assert p.tab.evaluate('taken.KeyK'), 'the browser got a key that was to be bound'
+    p.expect('controller.core.settings.kbdAbility', 'KeyK')
+    p.tab.keyboard.up('ControlLeft')
+    p.ask('{ controller.core.settings.kbdAbility = "ControlLeft"; }')
+    for _ in range(3):
+        p.press('Escape')
+
+    p.ask('{ model.startGame(0, 1); model.nextLevel(); controller.briefingButton.reset(); }')
+    for _ in range(4):
+        if p.state() != 'Playing':
+            p.press('Space')
+    p.is_state('Playing')
+    p.expect('input.isPlaying', True)
+    p.ask('{ model.player.damage = () => {}; }')
+    for keys, code in browsers:
+        chord(keys, code, False)
+    for code in ('ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyS', 'KeyZ', 'KeyX', 'KeyC', 'KeyV'):
+        chord(ctrl, code, True)
+    chord(alt, 'Space', True)
+    # an arrow held since before Alt goes on steering
+    p.tab.keyboard.down('ArrowLeft')
+    p.tab.keyboard.down('AltLeft')
+    p.tab.keyboard.down('ArrowLeft')        # a repeat
+    assert p.tab.evaluate('taken.ArrowLeft'), 'Alt took an arrow that was held'
+    p.ask('controller.pause()')             # nor when the game is paused meanwhile
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.keyboard.down('ArrowLeft')
+    assert p.tab.evaluate('taken.ArrowLeft'), 'Alt took an arrow that was held since before the pause'
+    p.tab.keyboard.up('AltLeft')
+    p.tab.keyboard.up('ArrowLeft')
+    p.press('Escape')
+    p.is_state('Playing')
+    # Alt as a control of the game keeps its arrows
+    p.ask('{ controller.core.settings.kbdAbility = "AltLeft"; }')
+    chord(alt, 'ArrowLeft', True)
+    p.ask('{ controller.core.settings.kbdAbility = "ControlLeft"; }')
+
+    # the ability, the ship and the guns at the same time
+    p.ask('{ model.player.pos.x = 600; }')
+    p.wait()
+    before = p.ask('model.player.pos.x')
+    for key in ('ControlLeft', 'ArrowLeft', 'Space'):
+        p.tab.keyboard.down(key)
+    p.wait(400)
+    p.expect('input.isUsingAbility() && input.isFiring()', True)
+    assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
+    moved = p.ask('model.player.pos.x') - before
+    assert -300 < moved < -60, f'the keys moved the ship {moved}'
+    p.press('Escape')       # pause works while the ability is held
+    p.is_state('Playing paused')
+    for key in ('Space', 'ArrowLeft', 'ControlLeft'):
+        p.tab.keyboard.up(key)
+
+
 def touch(p):
     p.tap(400, 300)
     p.shot('menu')
@@ -673,6 +768,7 @@ PEOPLE = {
     'cancel_upright': (cancel, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'cancel_lying': (cancel, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
+    'shortcuts': (shortcuts, {'viewport': {'width': 800, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }
 

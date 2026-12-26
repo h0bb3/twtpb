@@ -54,6 +54,8 @@ Two things live here:
 - Fingers use the codes of the mouse (`Mouse0`, `Mouse2`), so `Input` keeps apart who holds what (`mouseButtons`, `touches`):
   neither may let go of what the other holds. What is held when the window loses the focus is spent, not released: the mouse still says that
   the button is down when it comes back, and letting go of it then would press Continue.
+- Ctrl is the ability by default, so Ctrl or Alt with another key is only the browser's (Ctrl+R, Alt+Left) when the game
+  has no use for that key: `Input.isBrowsers`. While playing, what is bound stays the game's: Ctrl+S is the next ability.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

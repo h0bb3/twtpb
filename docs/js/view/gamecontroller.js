@@ -53,6 +53,7 @@ export class GameController {
 		model.target = this.makeTarget();
 		core.input.onPointerLost = () => this.pause();
 		core.input.shipAt = () => model.player.pos;
+		core.input.isBinding = () => this.menu.isBinding;
 		core.input.isTapZone = at => this.tapTarget(at) !== null;
 	}
 
@@ -238,10 +239,8 @@ export class GameController {
 		if (ability !== player.ability) this.abilityChangedTime = this.time;
 		this.ability = ability;
 
-		SHIP_KEYS.forEach((key, i) => { if (input.isDown(key) && !this.isBound(key)) this.shipType = i; });
+		SHIP_KEYS.forEach((key, i) => { if (input.isDown(key) && !input.isBound(key)) this.shipType = i; });
 	}
-
-	isBound(key) { return Object.entries(this.core.settings).some(([name, code]) => name.startsWith('kbd') && code === key); }
 
 	// ---- the picture ----
 

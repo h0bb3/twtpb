@@ -38,6 +38,7 @@ export class Input {
 		this.canvas = canvas;
 		this.settings = settings;
 		this.keys = new Map();		// code -> {isHeld, wasTapped, isDown, count, timer, isPressed, isReleased}
+		this.taken = new Set();		// keys that went to the game and are not let go, also when they are spent
 		this.typed = '';
 		this.mouse = { x: -1, y: -1 };
 		this.mouseMoved = false;
@@ -52,6 +53,7 @@ export class Input {
 		this.touches = new Map();
 		this.usesTouch = false;
 		this.taps = [];
+		this.isBinding = () => false;	// the menu waits for a key to bind, and takes any
 		this.isTapZone = () => false;	// places on the screen that are buttons also while playing
 		this.stick = { up: false, down: false, left: false, right: false };
 		this.stickPressed = {};
@@ -71,13 +73,20 @@ export class Input {
 		addEventListener('keydown', e => {
 			this.onFirstUse();
 			if (e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
-			if (e.metaKey || /^F\d+$/.test(e.key)) return;
+			if (e.metaKey || /^F\d+$/.test(e.key) || this.isBrowsers(e)) {
+				this.taken.delete(e.code);
+				return;
+			}
 			e.preventDefault();
+			this.taken.add(e.code);
 			if (e.repeat) return;
 			this.hold(e.code);
 			if (e.key.length === 1 && !e.ctrlKey && !e.altKey) this.typed += e.key;
 		});
-		addEventListener('keyup', e => this.release(e.code));
+		addEventListener('keyup', e => {
+			this.taken.delete(e.code);
+			this.release(e.code);
+		});
 		addEventListener('blur', () => this.loseFocus());
 
 		surface.addEventListener('contextmenu', e => e.preventDefault());
@@ -106,6 +115,25 @@ export class Input {
 	}
 
 	// ---- events ----
+
+	/** A key of the keyboard or a button that a control is set to. */
+	isBound(code) {
+		return Object.entries(this.settings).some(([name, value]) => name.startsWith('kbd') && value === code);
+	}
+
+	/**
+	 * A shortcut of the browser, such as Ctrl+R, and not a key of the game. Ctrl is the ability by default, so what is
+	 * bound stays the game's while it is held.
+	 */
+	isBrowsers(e) {
+		if (!e.ctrlKey && !e.altKey) return false;
+		if (['Control', 'Alt', 'AltGraph', 'Escape'].includes(e.key) || this.isBinding()) return false;
+		if (e.repeat && this.taken.has(e.code)) return false;	// the game had it before Ctrl or Alt was pressed
+		if (!this.isPlaying) return true;
+		const isHistory = e.altKey && !e.ctrlKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight');
+		if (isHistory && !this.isBound('AltLeft') && !this.isBound('AltRight')) return true;
+		return !this.isBound(e.code);
+	}
 
 	key(code) {
 		let key = this.keys.get(code);
@@ -141,6 +169,7 @@ export class Input {
 	loseFocus() {
 		this.spendAll();	// letting go of a button after coming back is not a click
 		this.touches.clear();
+		this.taken.clear();
 	}
 
 	/** A finger holds it, and has not done so since before a pause. */
