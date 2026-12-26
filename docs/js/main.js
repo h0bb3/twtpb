@@ -198,6 +198,7 @@ function fit(stage, canvases) {
 }
 
 async function main() {
+	globalThis.isStarted = true;	// index.html shows Try again if this never comes
 	const stage = $('stage'), canvas = $('game'), textCanvas = $('text');
 	const saved = store.load();
 	const settings = {
@@ -244,6 +245,7 @@ async function main() {
 		}
 	}
 	audio.loadMusic(BASE);
+	addEventListener('online', () => audio.retryMusic());
 
 	const gameView = new GameView(gfx, assets, settings, audio);
 	const splash = new Splash(gameView);

@@ -7,6 +7,8 @@ const SOUNDS = {
 	EnergyPickup: [69, 1], WeaponPickup: [70, 1], PlayerHit: [95, 1], MissileFire: [81, 1],
 	MissileHit: [90, 10], GuiClick: [86, 1], GuiHot: [90, 1],
 };
+// in the order they are read
+const MUSIC = [['Menu'], ['Briefing'], ['LevelAA', 'LevelAB'], ['Hiscore']];
 const FADE = 0.01;	// seconds, against clicks
 
 /** DXSound::SetVolume: the volume in steps of loudness. */
@@ -24,6 +26,7 @@ export class Audio {
 		this.sounds = {};
 		this.playing = {};
 		this.tracks = {};
+		this.wanted = new Set();	// the tracks that should be heard now
 		if (!this.context) return;
 		this.output = this.context.createDynamicsCompressor();	// ten explosions at once must not clip
 		this.output.threshold.value = -6;
@@ -59,16 +62,28 @@ export class Audio {
 		}));
 	}
 
-	/** The music comes when it comes: the game does not wait for it. */
+	/** The music comes when it comes: the game does not wait for it. After a failure it reads only what is missing. */
 	async loadMusic(base) {
 		if (!this.context) return;
-		for (const names of [['Menu'], ['Briefing'], ['LevelAA', 'LevelAB'], ['Hiscore']]) {
+		this.base = base;
+		for (const names of MUSIC) await Promise.all(names.map(name => this.readTrack(name)));
+	}
+
+	/** The network is back. */
+	async retryMusic() {
+		// what is on its way may still go down with the old network, and is then read again
+		await Promise.all(MUSIC.flat().map(name => this.files.jobs.get(name)?.catch(() => {})));
+		await this.loadMusic(this.base);
+	}
+
+	/** Never fails: a track that did not come is read again when the network is back, or when it is to be heard. */
+	readTrack(name) {
+		return this.files.read(name, async (_, cache) => {
 			// Ogg Vorbis loops without a gap; older Safari only reads AAC
-			const buffers = await Promise.all(names.map(name =>
-				this.load(`${base}music/${name}.ogg`).catch(() => this.load(`${base}music/${name}.m4a`)).catch(error => console.warn(error))));
-			// those that play in step are there at the same moment
-			names.forEach((name, i) => { if (buffers[i]) this.tracks[name] = { buffer: buffers[i], source: null, gain: null }; });
-		}
+			const url = `${this.base}music/${name}`;
+			const buffer = await this.load(`${url}.ogg`, cache).catch(() => this.load(`${url}.m4a`, cache));
+			this.tracks[name] = { buffer, source: null, gain: null };
+		}).catch(error => console.warn(error));
 	}
 
 	play(name) {
@@ -102,17 +117,24 @@ export class Audio {
 		if (!this.context || this.context.state !== 'running') return;
 		// the two level tracks always play in step: the second one is silent until the boss comes
 		const at = this.context.currentTime + 0.02;
-		this.enable('LevelAA', state.isPlaying, 1, at);
-		this.enable('LevelAB', state.isPlaying, state.isBoss ? 1 : 0, at);
+		// (one that came late starts where it would have been)
+		const { LevelAA, LevelAB } = this.tracks, since = [LevelAA, LevelAB].find(track => track?.source)?.since ?? at;
+		this.enable('LevelAA', state.isPlaying, 1, at, since);
+		this.enable('LevelAB', state.isPlaying, state.isBoss ? 1 : 0, at, since);
 		this.enable('Hiscore', state.isHiscore, 1, at);
 		this.enable('Briefing', state.isBriefing, 1, at);
 		this.enable('Menu', state.isMenu, 1, at);
 	}
 
-	enable(name, isOn, level, at) {
-		const track = this.tracks[name];
+	enable(name, isOn, level, at, since = at) {
+		const track = this.tracks[name], isWanted = isOn && this.settings.musicVolume > 0.02;
+		if (!isWanted) this.wanted.delete(name);
+		else if (!this.wanted.has(name)) {
+			this.wanted.add(name);
+			if (!track) this.readTrack(name);	// once, and not in every frame
+		}
 		if (!track) return;
-		if (!isOn || this.settings.musicVolume <= 0.02) {
+		if (!isWanted) {
 			if (track.source) {
 				this.fadeOut(track);
 				track.source = null;
@@ -128,7 +150,8 @@ export class Audio {
 			track.gain.gain.value = volume;
 			track.volume = volume;
 			track.source.connect(track.gain).connect(this.input);
-			track.source.start(at);
+			track.since = since;
+			track.source.start(at, (at - since) % track.buffer.duration);
 		} else if (track.volume !== volume) {
 			track.volume = volume;
 			track.gain.gain.setTargetAtTime(volume, this.context.currentTime, FADE);

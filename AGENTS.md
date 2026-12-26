@@ -68,6 +68,12 @@ Two things live here:
   nothing on the graphics card until all files are there. The next try goes past the cache of the browser, which keeps a 404
   (`Files`); `tab.route` in Playwright turns that cache off, so the test of it uses the server. While the button is shown `Input.isAway` leaves the keys to the
   browser, and `spendAll` afterwards keeps the click from skipping the splash.
+- If a script does not come, `main()` never runs, so the inline script of `index.html` shows the same button until `main()` has
+  set `isStarted`. It reads `main.js` and all that it imports again, past the cache (`location.reload()` alone would get a
+  remembered 404 back), and reloads the page only when all are there. It finds the imports by `from './file.js'`: keep them
+  written like that. `#stage` has its size in the CSS too, or the line would be cut away before `fit()` has run.
+- A music track that did not come is read again when the browser is `online`, or once each time it is to be heard. The two level
+  tracks may therefore come at different times: the late one starts at the place where the other is (`since` in `audio.js`).
 
 - NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the
   glow, the icons. `canAntialias` in `gfx.js` turns it off there only; Direct3D, Vulkan and Intel draw every frame right.

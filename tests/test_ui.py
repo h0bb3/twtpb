@@ -7,7 +7,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from browser import Handler, page, wait_for_game
+from browser import DOCS, Handler, page, wait_for_game
 
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 
@@ -825,7 +825,7 @@ def retry(p):
     p.wait(300)
     p.expect('controller.menu.time', 0)     # the click on the button did not skip the splash
     assert not tab.evaluate('Object.values(twtpb.audio.sounds).includes(undefined)') and p.ask('"GuiClick" in audio.sounds')
-    again = {name for name, count in tab.asked.items() if count > 1 and not name.endswith(('.ogg', '.m4a'))}
+    again = {name for name, count in tab.asked.items() if count > 1 and not name.endswith(('.ogg', '.m4a', 'icon.png'))}
     assert again == BROKEN, f'read again: {again}'
     p.expect('controller.core.gameView.gfx.kept.length', 12 + 4 + 4 * 3)
     p.shot('splash')
@@ -837,6 +837,95 @@ def retry(p):
         p.press('Escape')
         assert p.ask('controller.menu.time') > 0
         lose(p)
+
+
+def break_script(name):
+    """A script is not found, and the browser may remember that."""
+    def before(tab):
+        Handler.missing.clear()
+        Handler.missing.add(name)
+        Handler.asked.clear()
+    return before
+
+
+def script(p):
+    """The game's own files do not come: the page itself lets the player try again."""
+    tab, button = p.tab, p.tab.locator('#retry')
+    button.wait_for()
+    assert tab.locator('#message').inner_text() == 'The game could not be loaded.'
+    assert tab.evaluate('document.activeElement.id') == 'retry' and not tab.evaluate('"twtpb" in globalThis')
+    # what can be touched can be seen: the stage has its size before main.js gives it one
+    assert tab.evaluate("""() => { const b = document.getElementById('retry'), r = b.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; }"""), 'the button is not seen'
+    p.shot('failed')
+    tab.evaluate('globalThis.isSamePage = true')
+    missing, = Handler.missing
+    is_touch = p.prefix.endswith('touch')
+    before = Handler.asked[missing]
+    button.tap() if is_touch else tab.keyboard.press('Enter')
+    p.wait(1000)
+    button.wait_for()   # still broken: the page stays, for without a network it could not come back
+    assert tab.evaluate('globalThis.isSamePage') and Handler.asked[missing] == before + 1, Handler.asked
+    Handler.missing.clear()
+    Handler.asked.clear()
+    with tab.expect_navigation():
+        button.tap() if is_touch else tab.keyboard.press('Enter')
+    wait_for_game(tab)
+    unread = {file.name for file in (DOCS / 'js').rglob('*.js')} - set(Handler.asked)
+    assert not unread, f'not read again: {unread}'
+    assert button.is_hidden() and tab.locator('#status').is_hidden()
+    if is_touch:
+        p.tap(400, 300)
+    else:
+        p.press('Escape')
+    lose(p, tap=is_touch)
+
+
+def break_music(tab):
+    """Only the music of the menu and the first track of the levels come. Keeps when every source is started."""
+    Handler.missing.clear()
+    Handler.missing.update(f'{name}.{kind}' for name in ('Briefing', 'LevelAB', 'Hiscore') for kind in ('ogg', 'm4a'))
+    Handler.asked.clear()
+    tab.add_init_script("""{ const real = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) { this.startedWith = args; return real.apply(this, args); }; }""")
+
+
+def music(p):
+    tab, asked = p.tab, Handler.asked
+
+    def until(script):
+        tab.wait_for_function(f'(({{ audio }}) => {script})(twtpb)', timeout=10000)
+
+    for _ in range(100):    # the last one has failed
+        if asked['Hiscore.m4a']:
+            break
+        p.wait(100)
+    p.press('Escape')
+    until('audio.tracks.Menu?.source')
+    p.expect('Object.keys(audio.tracks).sort().join()', 'LevelAA,Menu')
+    # the briefing wants its music: it is asked for past the memory of the browser, and comes
+    Handler.missing -= {'Briefing.ogg', 'Briefing.m4a'}
+    p.click(400, 162); p.click(400, 432); p.click(155, 282)
+    p.is_state('WaitingForNextLevel')
+    p.click(400, 300); p.click(400, 300)
+    until('audio.tracks.Briefing')
+    p.click(400, 300)
+    p.is_state('Playing')
+    p.ask('{ model.player.damage = () => true; }')
+    until('audio.tracks.LevelAA.source')
+    p.wait(1500)
+    # the level wants its second track, which is still missing: asked for once more, and not in every frame
+    assert asked['LevelAB.ogg'] == 2 and asked['Hiscore.ogg'] == 1, asked
+    Handler.missing.clear()
+    tab.context.set_offline(True)
+    p.wait(300)
+    tab.context.set_offline(False)
+    until('audio.tracks.LevelAB?.source && audio.tracks.Hiscore')
+    p.is_state('Playing')
+    first, second = p.ask('[audio.tracks.LevelAA, audio.tracks.LevelAB].map(track => track.source.startedWith)')
+    assert second[0] > first[0] + 1 and abs(second[1] - (second[0] - first[0])) < 1e-6, f'not in step: {first}, {second}'
+    again = {name: count for name, count in asked.items() if count > 1 and name.endswith(('.ogg', '.m4a'))}
+    assert again == {'Briefing.ogg': 2, 'LevelAB.ogg': 3, 'LevelAB.m4a': 2, 'Hiscore.ogg': 2}, again
 
 
 def no_webgl(tab):
@@ -897,13 +986,17 @@ def lost_early(p):
 
 
 # those who come before the game is loaded, and what is wrong then
-EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels}
+EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels,
+         'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music}
 
 PEOPLE = {
     'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
     'retry_touch': (retry, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'without_webgl': (without_webgl, {'viewport': {'width': 800, 'height': 600}}),
     'lost_early': (lost_early, {'viewport': {'width': 800, 'height': 600}}),
+    'script': (script, {'viewport': {'width': 1000, 'height': 600}}),
+    'script_touch': (script, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'music': (music, {'viewport': {'width': 1000, 'height': 600}}),
     'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
     'buttons': (buttons, {'viewport': {'width': 1000, 'height': 600}}),
@@ -922,13 +1015,13 @@ def run(name):
     play, options = PEOPLE[name]
     with page(args=['--use-angle=d3d11'], before=EARLY.get(name), **options) as (tab, problems):
         try:
-            play(Player(tab, name, is_loaded=name not in EARLY))
+            play(Player(tab, name, is_loaded=name not in EARLY or name == 'music'))
         except Exception as error:
             if SHOTS:
                 tab.screenshot(path=SHOTS / f'{name}_failed.png')
             problems.append(f'{type(error).__name__}: {error}')
         # Chrome's own line about a file that did not come
-        return name, [s for s in problems if not (name.startswith('retry') and s.startswith('Failed to load resource'))]
+        return name, [s for s in problems if not (name.startswith(('retry', 'script', 'music')) and s.startswith('Failed to load resource'))]
 
 
 if __name__ == '__main__':
