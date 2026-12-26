@@ -58,6 +58,9 @@ Two things live here:
   the button is down when it comes back, and letting go of it then would press Continue.
 - Ctrl is the ability by default, so Ctrl or Alt with another key is only the browser's (Ctrl+R, Alt+Left) when the game
   has no use for that key: `Input.isBrowsers`. While playing, what is bound stays the game's: Ctrl+S is the next ability.
+- A gamepad that goes away while playing pauses (`Input.onPadLost`), also when another is left. What is held when one comes
+  back means nothing until it is pressed again: a loose cable must not press Continue. Without the focus no gamepad is seen,
+  and that is not a loss. Start pauses, and goes on from the first page of the menu only.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

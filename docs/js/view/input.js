@@ -62,6 +62,9 @@ export class Input {
 		this.padButtonPressed = -1;
 		this.unlockedAt = -Infinity;
 		this.onPointerLost = () => {};
+		this.onPadLost = () => {};
+		this.padIndex = null;		// the gamepad that was read last, also while the window is not in front
+		this.isPadLost = false;		// it went away, and none has come since
 		this.shipAt = () => this.mouse;
 		this.wasStart = this.isStartPressed = false;
 		this.hadFocus = true;
@@ -378,12 +381,22 @@ export class Input {
 	updatePad() {
 		const hasFocus = document.hasFocus(), isBack = hasFocus && !this.hadFocus;
 		this.hadFocus = hasFocus;
-		this.pad = null;
+		let pads = [];
 		try {
 			// it belongs to the window in front, as the keys do
-			const pads = hasFocus ? navigator.getGamepads?.() ?? [] : [];
-			for (const pad of pads) if (pad && pad.connected) { this.pad = pad; break; }
+			if (hasFocus) pads = [...navigator.getGamepads?.() ?? []].filter(pad => pad?.connected);
 		} catch { /* not allowed in this frame */ }
+		this.pad = pads[0] ?? null;
+		let isReplaced = false;
+		if (hasFocus) {		// without it no gamepad is seen, and none is lost
+			if (this.padIndex !== null && !pads.some(pad => pad.index === this.padIndex)) {
+				this.isPadLost = true;
+				if (this.isPlaying) this.onPadLost();
+			}
+			this.padIndex = this.pad?.index ?? null;
+			isReplaced = this.isPadLost && this.pad !== null;
+			if (isReplaced) this.isPadLost = false;
+		}
 
 		// the stick as four keys, with some slack
 		const { x, y } = this.padStick();
@@ -394,8 +407,8 @@ export class Input {
 		}
 
 		this.padButtonPressed = -1;
-		if (isBack) {
-			this.padButton = this.firstPadButton();		// held since before: not pressed now
+		if (isBack || isReplaced) {
+			this.padButton = this.firstPadButton();		// held since before, or to wake it: not pressed now
 			this.wasStart = true;
 		}
 		if (this.padButton >= 0) {

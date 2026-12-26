@@ -515,6 +515,7 @@ def shortcuts(p):
         if p.state() != 'Playing':
             p.press('Space')
     p.is_state('Playing')
+    p.wait()        # the next frame tells the input
     p.expect('input.isPlaying', True)
     p.ask('{ model.player.damage = () => {}; }')
     for keys, code in browsers:
@@ -683,7 +684,7 @@ def touch(p):
 
 def pad(p):
     p.tab.evaluate('''() => {
-        globalThis.pad = { connected: true, id: 'Test pad', mapping: 'standard', axes: [0, 0, 0, 0],
+        globalThis.pad = { connected: true, index: 0, id: 'Test pad', mapping: 'standard', axes: [0, 0, 0, 0],
             buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
         navigator.getGamepads = () => [pad];
     }''')
@@ -736,6 +737,65 @@ def pad(p):
     p.tab.evaluate('pad.buttons[7].pressed = false')
     p.wait()
     push(0)
+    p.is_state('Playing')
+    # Start ends the pause too, whatever button of the menu is chosen, and one press does one thing
+    push(9)
+    p.is_state('Playing paused')
+    push(13)
+    push(9)
+    p.is_state('Playing')
+    p.expect('controller.menu.main', -1)
+    # but not from a page further in
+    push(9)
+    push(13); push(13); push(13); push(0)       # credits
+    p.expect('controller.menu.main', 4)
+    push(9)
+    p.is_state('Playing paused')
+    p.wait(300)
+    p.expect('controller.menu.main', -1)        # any button leaves the credits
+    push(9)
+    p.is_state('Playing')
+    push(9)
+    push(13); push(13); push(0)     # options
+    p.expect('controller.menu.main', 3)
+    push(9)
+    p.is_state('Playing paused')
+    while p.ask('controller.menu.main') != -1:
+        p.press('Escape')
+    push(9)
+    p.is_state('Playing')
+    # the gamepad goes away in the middle of a level, with a button held
+    p.tab.evaluate('pad.buttons[7].pressed = true')
+    p.wait()
+    p.is_state('Playing')
+    p.tab.evaluate('navigator.getGamepads = () => [null]')
+    p.wait()
+    p.is_state('Playing paused')
+    p.expect('input.padButton', -1)
+    p.shot('unplugged')
+    # what is held when it comes back does not end the pause, nor does Start until it is pressed again
+    p.tab.evaluate('() => { pad.buttons[9].pressed = true; navigator.getGamepads = () => [pad]; }')
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('pad.buttons[7].pressed = pad.buttons[9].pressed = false')
+    p.wait()
+    push(9)
+    p.is_state('Playing')
+    # another one is still there: the one that was used is gone all the same
+    p.tab.evaluate('navigator.getGamepads = () => [null, { ...pad, index: 1 }]')
+    p.wait()
+    p.is_state('Playing paused')
+    push(9)
+    p.is_state('Playing')
+    # without a gamepad the game can go on with the keyboard, and is not paused again
+    p.tab.evaluate('navigator.getGamepads = () => [null, null]')
+    p.wait()
+    p.is_state('Playing paused')
+    p.press('Enter')
+    p.wait(300)
+    p.is_state('Playing')
+    p.tab.evaluate('navigator.getGamepads = () => [pad]')
+    p.wait()
     p.is_state('Playing')
     # an unknown gamepad: its first two axes, also when only one of them has been chosen
     p.tab.evaluate('() => { pad.mapping = ""; pad.axes = [0.8, -0.8]; }')

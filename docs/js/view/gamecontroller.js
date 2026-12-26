@@ -52,6 +52,7 @@ export class GameController {
 
 		model.target = this.makeTarget();
 		core.input.onPointerLost = () => this.pause();
+		core.input.onPadLost = () => this.pause();
 		core.input.shipAt = () => model.player.pos;
 		core.input.isBinding = () => this.menu.isBinding;
 		core.input.isTapZone = at => this.tapTarget(at) !== null;
@@ -156,9 +157,14 @@ export class GameController {
 
 		// Esc also lets go of the mouse, which has paused the game already
 		if (input.isFirstPress('Escape') && performance.now() - input.unlockedAt > 300) this.onEscape();
-		if (input.isStartPressed && model.getState() === State.Playing && !model.isPaused) {
-			this.pause();
-			input.padButtonPressed = -1;	// it must not press the first button of the menu too
+		if (input.isStartPressed && model.getState() === State.Playing && (!model.isPaused || this.menu.main === Main.None)) {
+			if (model.isPaused) {
+				this.menu.reset();		// as Continue does
+				model.setPause(false);
+			} else {
+				this.pause();
+			}
+			input.padButtonPressed = -1;	// it must not press a button of the menu too
 		}
 
 		this.simulate(dt);
