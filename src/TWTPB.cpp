@@ -15,8 +15,6 @@ RealTimeApp* RealTimeApp::CreateInstance(HINSTANCE	hInstance, HINSTANCE hPrevIns
 //	LOG_3_A1("%s", PUBLIC_VERSION);
 	LOG_3_A1("cmdline: %s", lpCmdLine);
 
-	//lpCmdLine = "sopuserid=275 sopusername=hObbE soppassword=bamse-zorba";
-
 	cmn::String cmdLine(lpCmdLine);
 	cmn::String uid("0");
 	size_t uidStart = cmdLine.find_first_of("sopuserid=");

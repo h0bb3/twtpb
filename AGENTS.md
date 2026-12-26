@@ -4,6 +4,8 @@ Two things live here:
 
 - `src/`: the C++ source of the original (2007-2015). It cannot be built, the engine is missing. **It is the
   specification of the web version; do not change it.**
+  One exception, asked for by Tobias: a commented-out example command line with a login was removed from `TWTPB.cpp`.
+  Do not put it back.
 - `docs/`: the web version, played at https://h0bb3.github.io/twtpb/. GitHub Pages serves `docs/` on `master`, so a
   push to `master` is a release.
 
