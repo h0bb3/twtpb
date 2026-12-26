@@ -274,6 +274,7 @@ async function main() {
 	const audio = new Audio(settings);
 	const input = new Input($('surface'), canvas, settings);
 	input.onFirstUse = () => audio.unlock();
+	input.onMute = () => audio.toggleMute();
 
 	input.isAway = () => !$('retry').hidden;
 

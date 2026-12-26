@@ -360,8 +360,11 @@ export class Menu {
 		const s = this.strings;
 		this.headline(140, s.AUDIO_HEADLINE);
 		this.column(1, 2);
-		this.amount(WIDTH / 2 - 145, 180, 290, 25, s.AUDIO_MUSIC_VOLUME, 'musicVolume', 0, 1, 1, 100);
-		this.amount(WIDTH / 2 - 145, 215, 290, 25, s.AUDIO_SOUND_VOULME, 'soundVolume', 0, 1, 2, 100);
+		const areRaised = [
+			this.amount(WIDTH / 2 - 145, 180, 290, 25, s.AUDIO_MUSIC_VOLUME, 'musicVolume', 0, 1, 1, 100),
+			this.amount(WIDTH / 2 - 145, 215, 290, 25, s.AUDIO_SOUND_VOULME, 'soundVolume', 0, 1, 2, 100),
+		];
+		if (areRaised.includes(true)) this.audio.setMuted(false);	// who wants it louder wants to hear it
 		if (this.backButton(260)) {
 			this.hot = this.options;
 			this.options = Options.None;
@@ -568,7 +571,7 @@ export class Menu {
 		this.text.label(text, x, y, w, h, { ...MIDDLE, color: '#777' });
 	}
 
-	/** A setting between min and max; shown times factor. */
+	/** A setting between min and max; shown times factor. True when the player raises it, also when it is at max already. */
 	amount(x, y, w, h, text, name, min, max, id, factor = 1) {
 		const { gameView: v, settings } = this, isSelected = this.hot === id;
 		const { isHot, isClicked, isSuperHot } = this.mouseState(x, y, w, h);
@@ -582,6 +585,7 @@ export class Menu {
 			if (this.input.isRight()) value += (max - min) / 100;
 		}
 		if (isSuperHot) value = (this.input.mouse.x - x) / (w - 2) * (max - min) + min;
+		const isRaised = value > settings[name];
 		value = Math.min(Math.max(value, min), max);
 
 		const width = (w - 4) * (value - min) / (max - min);
@@ -596,5 +600,6 @@ export class Menu {
 			this.saveSettings();
 		}
 		if (isClicked) this.audio.play('GuiClick');
+		return isRaised;
 	}
 }

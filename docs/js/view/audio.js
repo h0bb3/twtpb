@@ -10,6 +10,7 @@ const SOUNDS = {
 // in the order they are read
 const MUSIC = [['Menu'], ['Briefing'], ['LevelAA', 'LevelAB'], ['Hiscore']];
 const FADE = 0.01;	// seconds, against clicks
+const LEVEL = 0.55;	// the compressor adds half as much again, and explosions need some room
 
 /** DXSound::SetVolume: the volume in steps of loudness. */
 function gain(volume) {
@@ -27,6 +28,7 @@ export class Audio {
 		this.playing = {};
 		this.tracks = {};
 		this.wanted = new Set();	// the tracks that should be heard now
+		this.isMuted = false;		// until the page is closed; the volumes of the settings stay as they are
 		if (!this.context) return;
 		this.output = this.context.createDynamicsCompressor();	// ten explosions at once must not clip
 		this.output.threshold.value = -6;
@@ -34,7 +36,7 @@ export class Audio {
 		this.output.attack.value = 0.002;
 		this.output.connect(this.context.destination);
 		this.input = this.context.createGain();
-		this.input.gain.value = 0.55;	// the compressor adds half as much again, and explosions need some room
+		this.input.gain.value = LEVEL;
 		this.input.connect(this.output);
 	}
 
@@ -47,6 +49,16 @@ export class Audio {
 
 	/** The sound stops when the page is hidden. */
 	suspend() { if (this.context) this.context.suspend().catch(() => {}); }
+
+	toggleMute() { this.setMuted(!this.isMuted); }
+
+	/** Everything goes on without being heard, so that the music is where it would have been. */
+	setMuted(isMuted) {
+		if (isMuted === this.isMuted) return;
+		this.isMuted = isMuted;
+		// goes on from where it is, also in the middle of the last fade; nearly all of the way in FADE
+		this.input?.gain.setTargetAtTime(isMuted ? 0 : LEVEL, this.context.currentTime, FADE / 4);
+	}
 
 	async load(url, cache = 'default') {
 		const response = await fetch(url, { cache });

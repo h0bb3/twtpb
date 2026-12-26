@@ -68,6 +68,9 @@ Two things live here:
   The browser may let go of it by itself; it is then asked again after 10 s, not every frame.
 - The keyboard of a phone covers the page without a `resize` of the window. `fit` puts `--top` and `--height` from `visualViewport`
   on the page, and `#surface` and `#name` follow them. When zoomed in they are not used, or zooming would shrink the picture.
+- M turns all sound off and on (`Audio.setMuted`), by the gain that everything goes through and never by the volumes of the
+  settings, and only until the page is closed. The original had no such key, so a control that is set to M goes first, and
+  nothing on the screen tells of it. Raising a volume in Options turns the sound on again.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

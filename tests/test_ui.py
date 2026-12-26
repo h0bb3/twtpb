@@ -559,6 +559,126 @@ def shortcuts(p):
         p.tab.keyboard.up(key)
 
 
+def mute(p):
+    """M turns the sound off and on, and is a key like the others where it is written or bound."""
+    volumes = '[controller.core.settings.musicVolume, controller.core.settings.soundVolume].join()'
+
+    def is_muted(wanted, kept='0.8,0.6'):
+        p.wait()
+        p.expect('audio.isMuted', wanted)
+        level = p.ask('audio.input.gain.value')     # what is heard, and not only what is said
+        assert abs(level - (0 if wanted else 0.55)) < 1e-3, f'the level is {level}, muted: {wanted}'
+        p.expect(volumes, kept)
+
+    def sound_page(hot):
+        p.ask(f'{{ Object.assign(controller.menu, {{ main: 3, options: 1, hot: {hot} }}); }}')
+        p.wait()
+
+    p.press('Escape')
+    p.ask('{ Object.assign(controller.core.settings, { musicVolume: 0.8, soundVolume: 0.6 }); controller.core.saveSettings(); }')
+    p.tab.wait_for_function('twtpb.audio.context.state === "running" && twtpb.audio.tracks.Menu?.source', timeout=10000)
+    is_muted(False)
+    p.press('m')
+    is_muted(True)
+    p.expect('Boolean(audio.tracks.Menu.source)', True)     # it goes on, unheard
+    p.press('m')
+    is_muted(False)
+    p.tab.keyboard.down('m')
+    p.tab.keyboard.down('m')    # a repeat
+    p.tab.keyboard.up('m')
+    is_muted(True)
+    for key in ('ctrlKey', 'altKey', 'metaKey'):
+        p.tab.evaluate("""key => document.body.dispatchEvent(new KeyboardEvent('keydown',
+            { code: 'KeyM', key: 'm', bubbles: true, cancelable: true, [key]: true }))""", key)
+        is_muted(True)
+    p.tab.evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', key: 'm', bubbles: true, isComposing: true }))")
+    p.tab.evaluate("document.body.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyM', key: 'm', bubbles: true }))")
+    is_muted(True)
+    p.tab.evaluate("document.getElementById('retry').hidden = false")
+    p.press('m')
+    p.tab.evaluate("document.getElementById('retry').hidden = true")
+    is_muted(True)
+
+    # another tab and back: still off, also when it is pressed while the sound waits
+    p.ask('audio.suspend()')
+    p.tab.wait_for_function('twtpb.audio.context.state === "suspended"')
+    p.ask('audio.unlock()')
+    p.tab.wait_for_function('twtpb.audio.context.state === "running"')
+    is_muted(True)
+    p.ask('audio.suspend()')
+    p.tab.wait_for_function('twtpb.audio.context.state === "suspended"')
+    p.ask('{ audio.toggleMute(); audio.toggleMute(); audio.toggleMute(); }')
+    p.ask('audio.unlock()')
+    p.tab.wait_for_function('twtpb.audio.context.state === "running"')
+    is_muted(False)
+    p.press('m')
+
+    # a lower volume keeps it off, a higher one is to be heard, also from the top
+    sound_page(1)
+    p.press('ArrowLeft')
+    is_muted(True, '0.79,0.6')
+    p.press('ArrowRight')
+    is_muted(False, '0.8,0.6')
+    p.press('m')
+    p.click(400, 227)
+    p.expect('audio.isMuted', True)     # lower
+    p.click(500, 227)
+    p.expect('audio.isMuted', False)
+    p.ask('{ Object.assign(controller.core.settings, { musicVolume: 1, soundVolume: 0.6 }); }')
+    p.press('m')
+    sound_page(1)
+    p.press('ArrowRight')
+    is_muted(False, '1,0.6')
+    p.ask('{ controller.core.settings.musicVolume = 0.8; controller.core.saveSettings(); }')
+
+    # a control that waits for its key gets M, which then is only that
+    p.ask('{ Object.assign(controller.menu, { options: 2, controls: 1, binding: 9, hot: 9 }); }')
+    p.wait()
+    p.press('m')
+    p.expect('controller.core.settings.kbdSetRegeneration', 'KeyM')
+    is_muted(False)
+    p.press('m')
+    is_muted(False)
+    p.ask('{ controller.core.settings.kbdSetRegeneration = "KeyX"; controller.menu.reset(); }')
+
+    way = ((400, 162), (400, 432), (155, 282), (400, 300), (400, 300), (400, 300))
+    for at in way[:3]:
+        p.click(*at)
+    p.is_state('WaitingForNextLevel')
+    p.press('m')
+    is_muted(True)
+    p.press('m')
+    for at in way[3:]:
+        p.click(*at)
+    p.is_state('Playing')
+    p.press('m')
+    is_muted(True)
+    p.is_state('Playing')
+    # the last life may be lost before the next frame: it is not a letter too
+    typed = p.tab.evaluate("""() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', key: 'm', bubbles: true }));
+        return twtpb.input.typed; }""")
+    assert typed == '', f'{typed!r} is typed'
+    is_muted(False)
+    p.die()
+    p.is_state('WaitingForName')
+    p.wait()
+    for name in ('M', 'Mm'):    # after each letter: two of them would have turned it off and on again
+        p.press(name[-1])
+        is_muted(False)
+        p.expect('controller.playerName', name)
+    p.ask('{ input.usesTouch = true; }')    # the field of a phone
+    p.tab.locator('#name input').wait_for()
+    p.press('m')
+    is_muted(False)
+    p.expect('controller.playerName', 'Mmm')
+    p.press('Enter')
+    p.is_state('Starting')
+    p.press('m')    # the highscores
+    is_muted(True)
+    kept = p.tab.evaluate('JSON.parse(localStorage.twtpb).settings')
+    assert (kept['musicVolume'], kept['soundVolume']) == (0.8, 0.6) and 'isMuted' not in kept, kept
+
+
 def touch(p):
     p.tap(400, 300)
     p.shot('menu')
@@ -1367,6 +1487,7 @@ PEOPLE = {
     'phone_keyboard_lying': (phone_keyboard, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
     'shortcuts': (shortcuts, {'viewport': {'width': 800, 'height': 600}}),
+    'mute': (mute, {'viewport': {'width': 1000, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }
 

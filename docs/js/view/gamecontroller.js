@@ -55,6 +55,7 @@ export class GameController {
 		core.input.onPadLost = () => this.pause();
 		core.input.shipAt = () => model.player.pos;
 		core.input.isBinding = () => this.menu.isBinding;
+		core.input.isNaming = () => model.getState() === State.WaitingForName;
 		core.input.isTapZone = at => this.tapTarget(at) !== null;
 	}
 

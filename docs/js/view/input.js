@@ -54,6 +54,7 @@ export class Input {
 		this.usesTouch = false;
 		this.taps = [];
 		this.isBinding = () => false;	// the menu waits for a key to bind, and takes any
+		this.isNaming = () => false;	// the name for the highscores is written with the keys
 		this.isAway = () => false;		// the page has a button of its own to press, and the keys are the browser's
 		this.isTapZone = () => false;	// places on the screen that are buttons also while playing
 		this.stick = { up: false, down: false, left: false, right: false };
@@ -70,6 +71,7 @@ export class Input {
 		this.isStartPressed = false;
 		this.hadFocus = true;
 		this.onFirstUse = () => {};
+		this.onMute = () => {};
 		this.listen();
 	}
 
@@ -85,6 +87,10 @@ export class Input {
 			e.preventDefault();
 			this.taken.add(e.code);
 			if (e.repeat) return;
+			if (this.isMuteKey(e)) {
+				this.onMute();
+				return;		// it must not be a letter of the name too, if the last life is lost before the next frame
+			}
 			this.hold(e.code);
 			if (e.key.length === 1 && !e.ctrlKey && !e.altKey) this.typed += e.key;
 		});
@@ -125,6 +131,12 @@ export class Input {
 	/** A key of the keyboard or a button that a control is set to. */
 	isBound(code) {
 		return Object.entries(this.settings).some(([name, value]) => name.startsWith('kbd') && value === code);
+	}
+
+	/** M turns the sound off and on, unless it is a letter of a name, or a control is or will be set to it. */
+	isMuteKey(e) {
+		return e.code === 'KeyM' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing &&
+			!this.isNaming() && !this.isBinding() && !this.isBound(e.code);
 	}
 
 	/**
