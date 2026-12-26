@@ -1109,6 +1109,179 @@ def music_held(p):
     assert again == {'Menu.ogg': 2, 'Briefing.ogg': 2}, again
 
 
+def watch_screen(tab):
+    """Counts what holds the screen awake. With isRefused nothing does, and with isSlow the answer waits for answer()."""
+    tab.add_init_script("""{
+        globalThis.wake = { held: 0, asked: 0, isRefused: false, isSlow: false, answer: null };
+        const request = async kind => {
+            wake.asked++;
+            if (kind !== 'screen') throw new TypeError(kind);
+            if (wake.isSlow) await new Promise(resolve => { wake.answer = resolve; });
+            if (wake.isRefused || document.hidden) throw new DOMException('no', 'NotAllowedError');
+            wake.held++;
+            const lock = wake.lock = { released: false, release: async () => { if (!lock.released) wake.held--; lock.released = true; } };
+            return lock;
+        };
+        Object.defineProperty(navigator, 'wakeLock', { value: { request } });
+        globalThis.setHidden = isHidden => {    // as when another tab is chosen, without a blur
+            Object.defineProperty(document, 'hidden', { value: isHidden, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        };
+    }""")
+
+
+def hidden(p):
+    """The screen is kept awake in play only, and nothing that is held lives through another tab."""
+    def is_held(wanted):
+        p.wait()
+        got = p.tab.evaluate('wake.held')
+        assert got == wanted, f'{got} hold the screen awake in {p.state()}, not {wanted}'
+
+    def leave(ms=150):
+        p.tab.evaluate('setHidden(true)')
+        p.wait(ms)
+        p.tab.evaluate('setHidden(false)')
+        p.wait()
+
+    is_held(0)      # the splash
+    p.press('Escape')
+    is_held(0)      # the menu
+    for at in ((400, 162), (400, 432), (155, 282)):
+        p.click(*at)
+    p.is_state('WaitingForNextLevel')
+    is_held(0)
+    # a press on a briefing is not finished by coming back
+    p.expect('controller.showAbility', True)
+    p.tab.keyboard.down('Space')
+    p.wait()
+    leave()
+    p.tab.keyboard.up('Space')
+    p.wait()
+    p.expect('controller.showAbility', True)
+    for _ in range(3):
+        p.click(400, 300)
+    p.is_state('Playing')
+    is_held(1)
+    p.press('Escape')
+    p.is_state('Playing paused')
+    is_held(0)
+    p.press('Escape')
+    p.is_state('Playing')
+    is_held(1)
+
+    # keys, a button and a finger that are held when the tab is hidden
+    p.tab.keyboard.down('ArrowLeft')
+    p.tab.keyboard.down('Space')
+    p.tab.evaluate("""() => document.getElementById('surface').dispatchEvent(
+        new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 5, clientX: 500, clientY: 300, bubbles: true }))""")
+    p.wait()
+    p.expect('[input.isFiring(), input.isDown("ArrowLeft"), input.isDown("Mouse0"), input.touches.size].join()', 'true,true,true,1')
+    p.tab.evaluate('setHidden(true)')
+    assert p.tab.evaluate('wake.held') == 0, 'the screen is held by a hidden page'     # at once: no frames come then
+    p.is_state('Playing paused')
+    p.expect('[...input.keys.values()].some(key => key.isHeld || key.isDown)', False)
+    p.wait()
+    p.tab.evaluate('setHidden(false)')
+    is_held(0)      # still paused
+    p.expect('input.touches.size', 0)
+    p.press('Escape')
+    p.is_state('Playing')
+    is_held(1)
+    p.expect('[input.isFiring(), input.isDown("ArrowLeft")].join()', 'false,false')
+    p.tab.keyboard.up('ArrowLeft')
+    p.tab.keyboard.up('Space')
+
+    # an answer that comes when the game is paused again, and one that was for before the page was hidden
+    p.press('Escape')
+    p.tab.evaluate('wake.isSlow = true')
+    p.press('Escape')
+    p.press('Escape')
+    p.is_state('Playing paused')
+    p.tab.evaluate('wake.answer()')
+    is_held(0)
+    p.press('Escape')
+    leave()
+    p.press('Escape')
+    p.is_state('Playing')
+    p.tab.evaluate('{ wake.isRefused = true; wake.answer(); }')
+    p.wait()
+    p.tab.evaluate('{ wake.isRefused = wake.isSlow = false; wake.answer(); }')
+    is_held(1)
+
+    # refused: the game goes on, and does not ask all the time
+    p.press('Escape')
+    asked = p.tab.evaluate('{ wake.isRefused = true; wake.asked; }')
+    p.press('Escape')
+    p.is_state('Playing')
+    is_held(0)
+    p.wait(300)
+    assert p.tab.evaluate('wake.asked') == asked + 1
+    p.press('Escape')
+    p.tab.evaluate('wake.isRefused = false')
+    p.press('Escape')
+    is_held(1)
+    # the browser lets go of it by itself: it is asked again, but not at once
+    p.tab.evaluate('{ wake.lock.release(); }')
+    is_held(0)
+    p.tab.evaluate('{ const now = performance.now.bind(performance); performance.now = () => now() + 10000; }')
+    is_held(1)
+    p.die()
+    p.is_state('WaitingForName')
+    is_held(0)
+
+
+def watch_loading(tab):
+    watch_screen(tab)
+    hold_levels(tab)
+
+
+def hidden_early(p):
+    """A key that is held when the tab is hidden while the game is loading, and let go in the other tab."""
+    p.tab.wait_for_function("document.getElementById('message').textContent.length > 3")
+    p.tab.keyboard.down('ArrowLeft')
+    p.tab.evaluate('setHidden(true)')
+    p.tab.evaluate('setHidden(false)')
+    p.tab.held[0].continue_()
+    wait_for_game(p.tab)
+    p.expect('input.isDown("ArrowLeft")', False)
+
+
+def phone_keyboard(p):
+    """The keyboard of a phone covers the page and only visualViewport tells: the name and its field are above it."""
+    p.tap(400, 300)
+    lose(p, tap=True)
+    boxes = """() => ['game', 'name'].map(id => document.getElementById(id).getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom])"""
+    size, before = p.tab.viewport_size, p.tab.evaluate(boxes)
+
+    def see(height, top=0, scale=1, kind='resize'):
+        p.tab.evaluate("""([height, offsetTop, scale, kind]) => {
+            for (const [name, value] of Object.entries({ height, offsetTop, scale }))
+                Object.defineProperty(visualViewport, name, { value, configurable: true });
+            visualViewport.dispatchEvent(new Event(kind)); }""", [height, top, scale, kind])
+        p.wait()
+        return p.tab.evaluate(boxes)
+
+    shares = (0.45, 0.4, 0.28) if size['height'] > size['width'] else (0.45,)
+    for share, top, kind in [(share, *how) for share in shares for how in ((0, 'resize'), (60, 'scroll'))]:
+        height = round(size['height'] * share)
+        game, name = see(height, top, kind=kind)
+        for left, up, right, down in (game, name):
+            assert left >= 0 and right <= size['width'] and up >= top - 1 and down <= top + height + 1, f'behind the keyboard: {game} {name}'
+        text_end = game[1] + (game[3] - game[1]) * 0.58
+        assert text_end < name[1], f'the field covers the name: {game} {name}'
+        p.shot(f'open_{share}_{top}')
+    p.tab.locator('#name input').fill('Thumb')
+    p.wait()
+    p.expect('controller.playerName', 'Thumb')
+    assert see(size['height']) == before, 'not as before when the keyboard is gone'
+    assert see(size['height'] / 2, 40, 2) == before, 'zooming in changed the size'
+    see(size['height'])
+    p.tab.locator('#name button', has_text='OK').tap()
+    p.wait()
+    p.is_state('Starting')
+    p.expect('controller.core.scores.list[0].name', 'Thumb')
+
+
 def no_webgl(tab):
     tab.add_init_script("""{ const real = HTMLCanvasElement.prototype.getContext;
         globalThis.isWithout = true;
@@ -1168,7 +1341,8 @@ def lost_early(p):
 
 # those who come before the game is loaded, and what is wrong then
 EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels,
-         'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music, 'music_held': hold_music}
+         'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music, 'music_held': hold_music,
+         'hidden': watch_screen, 'hidden_early': watch_loading}
 
 PEOPLE = {
     'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
@@ -1187,6 +1361,10 @@ PEOPLE = {
     'cancel_keys': (cancel_keys, {'viewport': {'width': 1000, 'height': 600}}),
     'cancel_upright': (cancel, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'cancel_lying': (cancel, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'hidden': (hidden, {'viewport': {'width': 1000, 'height': 600}}),
+    'hidden_early': (hidden_early, {'viewport': {'width': 1000, 'height': 600}}),
+    'phone_keyboard_upright': (phone_keyboard, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'phone_keyboard_lying': (phone_keyboard, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
     'shortcuts': (shortcuts, {'viewport': {'width': 800, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
@@ -1197,7 +1375,7 @@ def run(name):
     play, options = PEOPLE[name]
     with page(args=['--use-angle=d3d11'], before=EARLY.get(name), **options) as (tab, problems):
         try:
-            play(Player(tab, name, is_loaded=name not in EARLY or name.startswith('music')))
+            play(Player(tab, name, is_loaded=name not in EARLY or name.startswith('music') or name == 'hidden'))
         except Exception as error:
             if SHOTS:
                 tab.screenshot(path=SHOTS / f'{name}_failed.png')

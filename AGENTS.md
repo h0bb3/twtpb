@@ -62,6 +62,12 @@ Two things live here:
   back means nothing until it is pressed again: a loose cable must not press Continue. Without the focus no gamepad is seen,
   and that is not a loss. While playing the same gamepad is read all the time; in the menu any that is pressed takes over.
   Start pauses, and goes on from the first page of the menu only; further in it is a button like the others.
+- A hidden tab may come without a `blur` (another tab by keyboard, a locked phone), so `visibilitychange` lets go of everything as
+  `blur` does, in `Input` also while the game is loading. No frames come while hidden: what must happen then is done in the listener.
+- The screen is kept awake (`ScreenLock` in `main.js`) only in `State.Playing` and not paused: menus and briefings may go dark.
+  The browser may let go of it by itself; it is then asked again after 10 s, not every frame.
+- The keyboard of a phone covers the page without a `resize` of the window. `fit` puts `--top` and `--height` from `visualViewport`
+  on the page, and `#surface` and `#name` follow them. When zoomed in they are not used, or zooming would shrink the picture.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

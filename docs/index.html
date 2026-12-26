@@ -10,7 +10,9 @@
 <style>
 	html, body { margin: 0; height: 100%; background: #000407; overflow: hidden; }
 	#surface {
-		position: fixed; inset: 0; display: grid; place-items: center;
+		/* --top and --height are what the keyboard of a phone leaves, see fit() in main.js */
+		position: fixed; left: 0; right: 0; top: var(--top, 0px); height: var(--height, 100%); box-sizing: border-box;
+		display: grid; place-items: center;
 		touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 	}
 	/* the size is that of fit() in main.js, for what is said before it runs */
@@ -24,7 +26,10 @@
 	#status[hidden] { display: none; }
 	#status button { display: block; margin: 12px auto 0; }
 	#status button[hidden] { display: none; }
-	#name { position: fixed; left: 12px; right: 12px; bottom: 12px; display: flex; justify-content: center; gap: 8px; }
+	#name {
+		position: fixed; left: 12px; right: 12px; top: calc(var(--top, 0px) + var(--height, 100%) - 12px);
+		transform: translateY(-100%); display: flex; justify-content: center; gap: 8px;
+	}
 	#name[hidden] { display: none; }
 	#name input, #name button, #status button { font: bold 16px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d; padding: 8px; }
 	#name input { min-width: 0; }

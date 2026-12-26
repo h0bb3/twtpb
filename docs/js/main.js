@@ -1,6 +1,6 @@
 // T.W.T.P.B., They Want Their Planet Back. Loads everything, shows the splash and runs the game.
 import { WIDTH, HEIGHT, rng } from './model/common.js';
-import { Model } from './model/model.js';
+import { Model, State } from './model/model.js';
 import { Audio } from './view/audio.js';
 import { Files } from './view/files.js';
 import { Blend, Gfx, rgb } from './view/gfx.js';
@@ -181,9 +181,52 @@ const fullscreen = {
 	},
 };
 
-/** Both canvases as large as the window allows, in the proportions of the original. */
+/** Keeps the screen on while it is wanted: nobody touches it who plays with a gamepad. */
+class ScreenLock {
+	constructor() {
+		this.isWanted = this.isAsking = false;
+		this.lock = null;
+		this.askAt = 0;
+	}
+	/** To be told every frame: a browser that refuses, or lets go to spare the battery, is asked again after a while. */
+	want(isWanted) {
+		this.isWanted = isWanted;
+		if (!isWanted) this.letGo();
+		else if (!this.isAsking && (this.lock?.released ?? true) && performance.now() >= this.askAt) this.ask();
+	}
+	async ask() {
+		if (!('wakeLock' in navigator)) return;
+		this.isAsking = true;
+		this.askAt = performance.now() + 10000;
+		try {
+			this.lock = await navigator.wakeLock.request('screen');
+		} catch { /* the screen goes dark as it would have */ }
+		this.isAsking = false;
+		if (!this.isWanted) this.letGo();	// it came too late
+	}
+	letGo() {
+		this.lock?.release().catch(() => {});
+		this.lock = null;
+		this.askAt = 0;
+	}
+}
+
+/**
+ * Both canvases as large as the window allows, in the proportions of the original. The keyboard of a phone covers the
+ * window without making it smaller; only visualViewport tells what is left, and where. Zooming in changes that too, but
+ * must not make the picture smaller.
+ */
 function fit(stage, canvases) {
-	const w = innerWidth, h = innerHeight, scale = Math.min(w / WIDTH, h / HEIGHT);
+	const seen = window.visualViewport, isUsed = Boolean(seen) && seen.scale < 1.01, root = document.documentElement.style;
+	if (isUsed) {
+		root.setProperty('--top', `${seen.offsetTop}px`);
+		root.setProperty('--height', `${seen.height}px`);
+	} else {
+		root.removeProperty('--top');
+		root.removeProperty('--height');
+	}
+	const above = parseFloat(getComputedStyle(stage.parentElement).paddingTop);
+	const w = innerWidth, h = Math.max((isUsed ? seen.height : innerHeight) - above, 0), scale = Math.min(w / WIDTH, h / HEIGHT);
 	const width = Math.floor(WIDTH * scale), height = Math.floor(HEIGHT * scale);
 	stage.style.width = `${width}px`;
 	stage.style.height = `${height}px`;
@@ -225,6 +268,8 @@ async function main() {
 	};
 	resize();
 	addEventListener('resize', resize);
+	window.visualViewport?.addEventListener('resize', resize);
+	window.visualViewport?.addEventListener('scroll', resize);	// iOS moves the page up behind its keyboard
 
 	const audio = new Audio(settings);
 	const input = new Input($('surface'), canvas, settings);
@@ -266,11 +311,15 @@ async function main() {
 	if (gfx.gl.isContextLost()) showRestoring();	// lost while loading
 	else status.hide();
 
+	const screenLock = new ScreenLock();
+	const updateScreenLock = () =>
+		screenLock.want(!document.hidden && !model.isPaused && model.getState() === State.Playing);
 	addEventListener('blur', () => controller.loseFocus());
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) {
-			controller.pause();
+			controller.loseFocus();	// there may be no blur; Input listens by itself
 			audio.suspend();
+			updateScreenLock();		// no frames come now
 		} else {
 			audio.unlock();
 		}
@@ -283,6 +332,7 @@ async function main() {
 		const dt = Math.min(Math.max((now - last) / 1000, 0), 0.25);
 		last = now;
 		input.update(dt);
+		updateScreenLock();
 		text.startFrame();
 		if (gfx.gl.isContextLost()) return;		// nothing can be seen: everything waits
 		if (isSplash) {

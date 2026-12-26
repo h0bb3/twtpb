@@ -93,6 +93,7 @@ export class Input {
 			this.release(e.code);
 		});
 		addEventListener('blur', () => this.loseFocus());
+		document.addEventListener('visibilitychange', () => { if (document.hidden) this.loseFocus(); });	// there may be no blur
 
 		surface.addEventListener('contextmenu', e => e.preventDefault());
 		surface.addEventListener('wheel', e => {
