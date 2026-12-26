@@ -871,7 +871,9 @@ def script(p):
     with tab.expect_navigation():
         button.tap() if is_touch else tab.keyboard.press('Enter')
     wait_for_game(tab)
-    unread = {file.name for file in (DOCS / 'js').rglob('*.js')} - set(Handler.asked)
+    # in the order they were first asked for: all scripts, and only then the page
+    asked = list(Handler.asked)
+    unread = {file.name for file in (DOCS / 'js').rglob('*.js')} - set(asked[:asked.index('index.html')])
     assert not unread, f'not read again: {unread}'
     assert button.is_hidden() and tab.locator('#status').is_hidden()
     if is_touch:
@@ -926,6 +928,49 @@ def music(p):
     assert second[0] > first[0] + 1 and abs(second[1] - (second[0] - first[0])) < 1e-6, f'not in step: {first}, {second}'
     again = {name: count for name, count in asked.items() if count > 1 and name.endswith(('.ogg', '.m4a'))}
     assert again == {'Briefing.ogg': 2, 'LevelAB.ogg': 3, 'LevelAB.m4a': 2, 'Hiscore.ogg': 2}, again
+
+
+def hold_music(tab):
+    """The first time, the music of the menu fails late, that of the briefing at once, and that of the scores hangs."""
+    tab.asked, tab.held = Counter(), {}
+
+    def answer(route):
+        name = route.request.url.rsplit('/', 1)[-1]
+        tab.asked[name] += 1
+        if tab.asked[name] == 1 and name in ('Menu.m4a', 'Hiscore.ogg'):
+            tab.held[name] = route
+        elif tab.asked[name] == 1 and name in ('Menu.ogg', 'Briefing.ogg', 'Briefing.m4a'):
+            route.abort()
+        else:
+            route.continue_()
+    tab.route('**/music/*', answer)
+
+
+def music_held(p):
+    tab = p.tab
+
+    def until(is_true):
+        for _ in range(100):
+            if is_true():
+                return
+            p.wait(100)
+        raise AssertionError(f'{tab.asked}, {p.ask("Object.keys(audio.tracks)")}')
+
+    until(lambda: 'Menu.m4a' in tab.held)
+    p.press('Escape')
+    until(lambda: p.ask('audio.wanted.has("Menu")'))
+    assert tab.asked['Menu.ogg'] == 1, tab.asked
+    tab.held['Menu.m4a'].abort()    # the menu was waiting for it: once more
+    until(lambda: p.ask('Boolean(audio.tracks.Menu?.source)'))
+    until(lambda: 'Hiscore.ogg' in tab.held)
+    p.expect('"Briefing" in audio.tracks', False)
+    tab.evaluate('dispatchEvent(new Event("online"))')
+    until(lambda: p.ask('"Briefing" in audio.tracks'))      # does not wait for the one that hangs
+    p.expect('"Hiscore" in audio.tracks', False)
+    tab.held['Hiscore.ogg'].continue_()
+    until(lambda: p.ask('"Hiscore" in audio.tracks'))
+    again = {name: count for name, count in tab.asked.items() if count > 1}
+    assert again == {'Menu.ogg': 2, 'Briefing.ogg': 2}, again
 
 
 def no_webgl(tab):
@@ -987,7 +1032,7 @@ def lost_early(p):
 
 # those who come before the game is loaded, and what is wrong then
 EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels,
-         'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music}
+         'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music, 'music_held': hold_music}
 
 PEOPLE = {
     'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
@@ -997,6 +1042,7 @@ PEOPLE = {
     'script': (script, {'viewport': {'width': 1000, 'height': 600}}),
     'script_touch': (script, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'music': (music, {'viewport': {'width': 1000, 'height': 600}}),
+    'music_held': (music_held, {'viewport': {'width': 1000, 'height': 600}}),
     'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
     'buttons': (buttons, {'viewport': {'width': 1000, 'height': 600}}),
@@ -1015,7 +1061,7 @@ def run(name):
     play, options = PEOPLE[name]
     with page(args=['--use-angle=d3d11'], before=EARLY.get(name), **options) as (tab, problems):
         try:
-            play(Player(tab, name, is_loaded=name not in EARLY or name == 'music'))
+            play(Player(tab, name, is_loaded=name not in EARLY or name.startswith('music')))
         except Exception as error:
             if SHOTS:
                 tab.screenshot(path=SHOTS / f'{name}_failed.png')

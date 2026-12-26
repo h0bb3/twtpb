@@ -70,10 +70,15 @@ export class Audio {
 	}
 
 	/** The network is back. */
-	async retryMusic() {
-		// what is on its way may still go down with the old network, and is then read again
-		await Promise.all(MUSIC.flat().map(name => this.files.jobs.get(name)?.catch(() => {})));
-		await this.loadMusic(this.base);
+	retryMusic() {
+		if (!this.context) return;
+		for (const name of MUSIC.flat()) this.retryTrack(name, () => true);
+	}
+
+	/** What is on its way may still go down with the old network, and is then read again, if it is still needed. */
+	async retryTrack(name, isNeeded) {
+		await this.files.jobs.get(name)?.catch(() => {});
+		if (!this.tracks[name] && isNeeded()) await this.readTrack(name);
 	}
 
 	/** Never fails: a track that did not come is read again when the network is back, or when it is to be heard. */
@@ -131,7 +136,7 @@ export class Audio {
 		if (!isWanted) this.wanted.delete(name);
 		else if (!this.wanted.has(name)) {
 			this.wanted.add(name);
-			if (!track) this.readTrack(name);	// once, and not in every frame
+			if (!track) this.retryTrack(name, () => this.wanted.has(name));	// once, and not in every frame
 		}
 		if (!track) return;
 		if (!isWanted) {
