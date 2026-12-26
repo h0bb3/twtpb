@@ -2,6 +2,7 @@
 import { WIDTH, HEIGHT, rng } from './model/common.js';
 import { Model } from './model/model.js';
 import { Audio } from './view/audio.js';
+import { Files } from './view/files.js';
 import { Blend, Gfx, rgb } from './view/gfx.js';
 import { GameController, STEP } from './view/gamecontroller.js';
 import { GameView, normalizedPeriod } from './view/gameview.js';
@@ -20,19 +21,26 @@ const WRAPPED = new Set(['background', 'cloud1', 'cloud2']);
 
 const $ = id => document.getElementById(id);
 
-async function getJson(name) {
-	const response = await fetch(`${BASE}${name}.json`);
-	if (!response.ok) throw new Error(`${name}.json: ${response.status}`);
-	return response.json();
+async function get(file, cache) {
+	const response = await fetch(BASE + file, { cache });
+	if (!response.ok) throw new Error(`${file}: ${response.status}`);
+	return response;
 }
 
-function getImage(name) {
-	return new Promise((resolve, reject) => {
-		const image = new Image();
-		image.onload = () => resolve(image);
-		image.onerror = () => reject(new Error(`${name}.png could not be loaded`));
-		image.src = `${BASE}${name}.png`;
-	});
+const getJson = async (name, cache) => (await get(`${name}.json`, cache)).json();
+
+async function getImage(name, cache) {
+	const url = URL.createObjectURL(await (await get(`${name}.png`, cache)).blob());
+	try {
+		return await new Promise((resolve, reject) => {
+			const image = new Image();
+			image.onload = () => resolve(image);
+			image.onerror = () => reject(new Error(`${name}.png could not be read`));
+			image.src = url;
+		});
+	} finally {
+		URL.revokeObjectURL(url);
+	}
 }
 
 const ICONS = [1, 2, 3, 4].map(i => `images/ability_${i}`);
@@ -42,18 +50,11 @@ const IMAGES = [
 	...SHIPS.flatMap(name => [`ships/${name}_diffuse`, `ships/${name}_specular`]),
 ];
 
-/** files: what has come or is on its way, by name. After a failure, call again with the same: only the rest is read. */
+/** After a failure, call it again with the same files (and audio). */
 async function loadAssets(gfx, audio, files, onProgress) {
-	const read = (get, name) => {
-		if (!files.has(name)) {
-			const file = get(name);
-			files.set(name, file);
-			file.catch(() => files.delete(name));
-		}
-		return files.get(name);
-	};
+	const contents = [...JSONS.map(name => files.read(name, getJson)), ...IMAGES.map(name => files.read(name, getImage))];
 	const jobs = [
-		...JSONS.map(name => read(getJson, name)), ...IMAGES.map(name => read(getImage, name)),
+		...contents,
 		// a sound that cannot be read must not stop the game
 		...audio.loads(BASE).map(job => job.catch(error => console.warn(error))),
 	];
@@ -65,7 +66,7 @@ async function loadAssets(gfx, audio, files, onProgress) {
 	}
 
 	// only now, so that nothing is made twice on the graphics card
-	const file = Object.fromEntries(await Promise.all([...JSONS, ...IMAGES].map(async name => [name, await files.get(name)])));
+	const read = await Promise.all(contents), file = Object.fromEntries([...JSONS, ...IMAGES].map((name, i) => [name, read[i]]));
 	return {
 		textures: Object.fromEntries(Object.entries(TEXTURES).map(([key, name]) =>
 			[key, gfx.texture(file[`images/${name}`], { wrap: WRAPPED.has(key) })])),
@@ -231,7 +232,7 @@ async function main() {
 	input.isAway = () => !$('retry').hidden;
 
 	let assets = null;
-	for (const files = new Map(); !assets;) {
+	for (const files = new Files(); !assets;) {
 		try {
 			gfx ??= new Gfx(canvas);
 			assets = await loadAssets(gfx, audio, files, part => status.show(`${Math.round(part * 100)} %`));
@@ -280,8 +281,8 @@ async function main() {
 		const dt = Math.min(Math.max((now - last) / 1000, 0), 0.25);
 		last = now;
 		input.update(dt);
-		if (gfx.gl.isContextLost()) return;		// nothing can be seen: everything waits
 		text.startFrame();
+		if (gfx.gl.isContextLost()) return;		// nothing can be seen: everything waits
 		if (isSplash) {
 			const isSkipped = input.isFirstPress('Escape') || input.isClicked('Mouse0') || input.isClicked('Space') ||
 				input.isClicked('Enter') || input.padButtonPressed >= 0;

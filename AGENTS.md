@@ -65,7 +65,8 @@ Two things live here:
   again (`Gfx.restore`), so everything on the graphics card must be made through `Gfx.keep`. `#status` says so meanwhile;
   it is hidden, never removed. The context can also be lost while loading and still be away when the game is there.
 - A file that does not come gives **Try again** (`#retry`), which reads only what is missing. `loadAssets` therefore puts
-  nothing on the graphics card until all files are there. While the button is shown `Input.isAway` leaves the keys to the
+  nothing on the graphics card until all files are there. The next try goes past the cache of the browser, which keeps a 404
+  (`Files`); `tab.route` in Playwright turns that cache off, so the test of it uses the server. While the button is shown `Input.isAway` leaves the keys to the
   browser, and `spendAll` afterwards keeps the click from skipping the splash.
 
 - NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the

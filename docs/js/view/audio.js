@@ -1,4 +1,5 @@
 // SoundBox.cpp and MusicBox.cpp, with Web Audio.
+import { Files } from './files.js';
 
 // file, volume from mixer.xml, and how many can sound at the same time
 const SOUNDS = {
@@ -19,6 +20,7 @@ export class Audio {
 		this.settings = settings;	// musicVolume and soundVolume, 0..1
 		const Context = window.AudioContext || window.webkitAudioContext;
 		this.context = Context ? new Context({ latencyHint: 'interactive' }) : null;
+		this.files = new Files();
 		this.sounds = {};
 		this.playing = {};
 		this.tracks = {};
@@ -43,16 +45,18 @@ export class Audio {
 	/** The sound stops when the page is hidden. */
 	suspend() { if (this.context) this.context.suspend().catch(() => {}); }
 
-	async load(url) {
-		const response = await fetch(url);
+	async load(url, cache = 'default') {
+		const response = await fetch(url, { cache });
 		if (!response.ok) throw new Error(`${url}: ${response.status}`);
 		return this.context.decodeAudioData(await response.arrayBuffer());
 	}
 
-	/** One promise for each sound. Those that are there already are not read again. */
+	/** One promise for each sound. */
 	loads(base) {
 		if (!this.context) return [];
-		return Object.keys(SOUNDS).map(async name => { this.sounds[name] ??= await this.load(`${base}sounds/${name}.wav`); });
+		return Object.keys(SOUNDS).map(name => this.files.read(name, async (_, cache) => {
+			this.sounds[name] = await this.load(`${base}sounds/${name}.wav`, cache);
+		}));
 	}
 
 	/** The music comes when it comes: the game does not wait for it. */

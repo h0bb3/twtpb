@@ -1,6 +1,7 @@
 """A server for docs/ and a Chrome page on it, for the tests."""
 import functools
 import threading
+from collections import Counter
 from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,13 +12,24 @@ DOCS = Path(__file__).resolve().parent.parent / 'docs'
 
 
 class Handler(SimpleHTTPRequestHandler):
+    missing = set()     # names of files that are not found, which the browser may remember
+    asked = Counter()
+
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript'}
 
     def log_message(self, *_):
         pass
 
+    def send_head(self):
+        name = self.path.rsplit('/', 1)[-1]
+        self.asked[name] += 1
+        self.is_missing = name in self.missing
+        if self.is_missing:
+            return self.send_error(404)
+        return super().send_head()
+
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', 'public, max-age=600' if self.is_missing else 'no-store')
         super().end_headers()
 
 

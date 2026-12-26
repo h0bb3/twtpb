@@ -7,7 +7,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from browser import page, wait_for_game
+from browser import Handler, page, wait_for_game
 
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 
@@ -764,15 +764,31 @@ def pad(p):
     p.shot('restored_playing')
 
 
-def break_files(tab):
-    """The network is down for some files, until tab.broken is empty. tab.asked: how often each file was asked for."""
-    tab.broken, tab.asked = {'levels.json', 'sumo_diffuse.png', 'GuiClick.wav'}, Counter()
+BROKEN = {'levels.json', 'sumo_diffuse.png', 'GuiClick.wav'}
+
+
+def break_network(tab):
+    """Some files do not come until tab.broken is empty, and one sound is late. tab.asked: how often each was asked for."""
+    tab.broken, tab.asked, tab.held = set(BROKEN), Counter(), []
 
     def answer(route):
         name = route.request.url.rsplit('/', 1)[-1]
         tab.asked[name] += 1
-        route.abort() if name in tab.broken else route.continue_()
+        if name in tab.broken:
+            route.abort()
+        elif name == 'GuiHot.wav':
+            tab.held.append(route)
+        else:
+            route.continue_()
     tab.route('**/assets/**', answer)
+
+
+def break_server(tab):
+    """The same files are not found, and the browser may remember that. (With tab.route it would remember nothing.)"""
+    tab.broken, tab.asked, tab.held = Handler.missing, Handler.asked, []
+    tab.broken.clear()
+    tab.broken.update(BROKEN)
+    tab.asked.clear()
 
 
 def retry(p):
@@ -801,23 +817,25 @@ def retry(p):
         button.tap()
     else:
         button.click()
+    p.wait(500)
+    for route in tab.held:
+        route.continue_()
     tab.wait_for_function('globalThis.twtpb')
     tab.locator('#status').wait_for(state='hidden')
     p.wait(300)
-    p.expect('controller.menu.main', -1)
+    p.expect('controller.menu.time', 0)     # the click on the button did not skip the splash
     assert not tab.evaluate('Object.values(twtpb.audio.sounds).includes(undefined)') and p.ask('"GuiClick" in audio.sounds')
     again = {name for name, count in tab.asked.items() if count > 1 and not name.endswith(('.ogg', '.m4a'))}
-    assert again == {'levels.json', 'sumo_diffuse.png', 'GuiClick.wav'}, f'read again: {again}'
+    assert again == BROKEN, f'read again: {again}'
     p.expect('controller.core.gameView.gfx.kept.length', 12 + 4 + 4 * 3)
     p.shot('splash')
-    # the click on the button did not skip the splash; this one does
-    p.expect('[...input.keys.values()].some(key => key.isDown || key.isReleased)', False)
     wait_for_game(tab)
     if is_touch:
         p.tap(400, 300)
         lose(p, tap=True)
     else:
         p.press('Escape')
+        assert p.ask('controller.menu.time') > 0
         lose(p)
 
 
@@ -864,11 +882,22 @@ def lost_early(p):
     p.tab.evaluate('setTimeout(() => loss.restoreContext(), 300)')
     wait_for_game(p.tab)
     p.press('Escape')
+    # in the menu: its texts must not stay behind the line
+    p.tab.evaluate('loss.loseContext()')
+    p.tab.locator('#status', has_text='Restoring graphics…').wait_for()
+    p.wait()
+    assert p.tab.evaluate("""() => { const c = document.getElementById('text');
+        return !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }"""), 'texts of the menu are left'
+    p.shot('menu')
+    p.tab.evaluate('loss.restoreContext()')
+    p.tab.locator('#status').wait_for(state='hidden')
+    p.wait()
+    p.shot('menu_restored')
     lose(p)
 
 
 # those who come before the game is loaded, and what is wrong then
-EARLY = {'retry': break_files, 'retry_touch': break_files, 'without_webgl': no_webgl, 'lost_early': hold_levels}
+EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels}
 
 PEOPLE = {
     'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
