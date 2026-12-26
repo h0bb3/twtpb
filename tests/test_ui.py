@@ -261,6 +261,69 @@ def mouse(p):
     p.is_state('Starting')
 
 
+def buttons(p):
+    """One button of the mouse is pressed and let go while another is held."""
+    held = '["Mouse0", "Mouse2"].filter(code => input.isDown(code)).join()'
+
+    def event(kind, button, buttons):   # what a browser may send; Chrome gives a move when only one of two is let go
+        p.tab.evaluate('''([kind, button, buttons]) => document.getElementById('surface').dispatchEvent(
+            new PointerEvent(kind, { pointerType: 'mouse', pointerId: 1, button, buttons, bubbles: true }))''', [kind, button, buttons])
+        p.wait()
+
+    p.press('Escape')
+    p.click(400, 162); p.click(400, 432); p.click(155, 282)
+    p.click(400, 300); p.click(400, 300); p.click(400, 300)
+    p.is_state('Playing')
+    p.ask('{ model.player.damage = () => true; }')
+    names = {'left': 'Mouse0', 'right': 'Mouse2'}
+    for first, second in (('left', 'right'), ('right', 'left')):
+        p.tab.mouse.down(button=first)
+        p.wait()
+        p.tab.mouse.down(button=second)
+        p.wait()
+        p.expect(held, 'Mouse0,Mouse2')
+        p.tab.mouse.up(button=second)
+        p.wait()
+        p.expect(held, names[first])
+        p.tab.mouse.up(button=first)
+        p.wait()
+        p.expect(held, '')
+    for first, second, bit, code in ((0, 2, 1, 'Mouse0'), (2, 0, 2, 'Mouse2')):
+        event('pointerdown', first, bit)
+        event('pointerdown', second, 3)
+        p.expect(held, 'Mouse0,Mouse2')
+        event('pointerup', second, bit)
+        p.expect(held, code)
+        event('pointerup', first, 0)
+        p.expect(held, '')
+    for end in ('pointercancel', 'blur'):
+        event('pointerdown', 0, 1)
+        event('pointerdown', 2, 3)
+        p.expect(held, 'Mouse0,Mouse2')
+        if end == 'blur':
+            p.tab.evaluate("dispatchEvent(new Event('blur'))")
+            p.wait()
+        else:
+            event(end, -1, 0)
+        p.expect(held, '')
+    p.is_state('Playing paused')    # by the blur
+    p.press('Escape')
+    p.is_state('Playing')
+    # a button held into the menu presses nothing there, also when the other one is let go
+    event('pointerdown', 0, 1)
+    event('pointerdown', 2, 3)
+    p.press('Escape')
+    p.is_state('Playing paused')
+    x, y = p.at(400, 162)   # over Continue
+    for button, left in ((2, 1), (0, 0)):
+        p.tab.evaluate('''([button, buttons, clientX, clientY]) => document.getElementById('surface').dispatchEvent(new PointerEvent(
+            'pointerup', { pointerType: 'mouse', pointerId: 1, button, buttons, clientX, clientY, bubbles: true }))''', [button, left, x, y])
+        p.wait()
+        p.expect(held, '')
+        p.expect('input.spent.has("Mouse0")', left == 1)
+        p.is_state('Playing paused')
+
+
 def unlocked(p):
     """In a frame that may not lock the mouse."""
     p.tab.evaluate("() => { Element.prototype.requestPointerLock = () => Promise.reject(new Error('no')); }")
@@ -383,8 +446,29 @@ def touch(p):
     finger('move', 13, 50)
     p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,true')
     assert p.ask('model.player.pos.x') > before + 50, 'the finger that came back does not steer'
+    # two fingers on the ability: it goes on until both are lifted
+    finger('down', 14, 90)
     finger('up', 12)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,true')
+    finger('up', 14)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,false')
     finger('up', 13)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'false,false')
+    # a finger that has been there since before a pause does not hold the ability for another
+    finger('down', 15)
+    finger('down', 16, 60)
+    p.press('Escape')
+    p.is_state('Playing paused')
+    finger('up', 15)
+    p.press('Escape')
+    p.is_state('Playing')
+    finger('down', 17)
+    finger('down', 18, 90)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,true')
+    finger('up', 18)
+    p.expect('[input.isFiring(), input.isUsingAbility()].join()', 'true,false')
+    finger('up', 16)
+    finger('up', 17)
     p.shot('moved')
     p.ask('{ model.levelIx = 5; }')     # where all abilities can be used
     for ability in (3, 4, 1):
@@ -489,6 +573,7 @@ def pad(p):
 PEOPLE = {
     'pad': (pad, {'viewport': {'width': 800, 'height': 600}}),
     'mouse': (mouse, {'viewport': {'width': 1000, 'height': 600}}),
+    'buttons': (buttons, {'viewport': {'width': 1000, 'height': 600}}),
     'unlocked': (unlocked, {'viewport': {'width': 800, 'height': 600}}),
     'epilogue': (epilogue, {'viewport': {'width': 800, 'height': 600}}),
     'cancel_keys': (cancel_keys, {'viewport': {'width': 1000, 'height': 600}}),

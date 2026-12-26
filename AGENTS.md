@@ -49,6 +49,8 @@ Two things live here:
 - Level 10 has no waves, only the boss.
 - The original shows long lines of the briefing cut off at 800x600; here they are wrapped. So is the epilogue, and the
   credits follow the height it gets; the original had them at a fixed place, with the logo on top of the last lines.
+- When one of two held mouse buttons is let go, Chrome sends `pointermove`, not `pointerup`. `Input` therefore follows
+  `buttons` in every mouse event, and does not take a `pointerup` to mean that all of them are up.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

@@ -5,6 +5,8 @@ import { WIDTH, HEIGHT } from '../model/common.js';
 const FIRST_REPEAT = 0.3, REPEAT = 0.1;
 const TOUCH_SPEED = 1.4;		// the ship moves a little more than the finger
 const STICK = 1000, DEADZONE = 200;
+// the bits of PointerEvent.buttons, which are not in the order of PointerEvent.button
+const MOUSE_BUTTONS = [[1, 'Mouse0'], [2, 'Mouse2'], [4, 'Mouse1'], [8, 'Mouse3'], [16, 'Mouse4'], [32, 'Mouse5']];
 
 export const DEFAULTS = {
 	mouse: { mouseSensitivity: 1 },
@@ -131,6 +133,7 @@ export class Input {
 			key.isHeld = key.wasTapped = key.isDown = key.isPressed = key.isReleased = false;
 			key.count = 0;
 		}
+		for (const touch of this.touches.values()) touch.isSpent = true;
 	}
 
 	releaseAll() {
@@ -197,8 +200,13 @@ export class Input {
 			this.mouseMoved = true;
 		}
 		// a second button pressed while the first is held gives a move, not a down
-		for (const [bit, code] of [[1, 'Mouse0'], [2, 'Mouse2'], [4, 'Mouse1']]) {
-			const isHeld = (e.buttons & bit) !== 0;
+		this.syncButtons(e.buttons);
+	}
+
+	/** Makes the mouse buttons those of PointerEvent.buttons. One that is spent stays so until it is let go. */
+	syncButtons(buttons) {
+		for (const [bit, code] of MOUSE_BUTTONS) {
+			const isHeld = (buttons & bit) !== 0;
 			if (!isHeld) this.spent.delete(code);
 			if (isHeld && !this.key(code).isHeld && !this.spent.has(code)) this.hold(code);
 			else if (!isHeld && this.key(code).isHeld) this.release(code);
@@ -231,11 +239,13 @@ export class Input {
 			const touch = this.touches.get(e.pointerId);
 			if (!touch) return;
 			this.touches.delete(e.pointerId);
-			this.release(touch.code);
+			// another finger may hold the same
+			const isShared = [...this.touches.values()].some(({ code, isSpent }) => code === touch.code && !isSpent);
+			if (!isShared) this.release(touch.code);
 			return;
 		}
 		if (!document.pointerLockElement) this.mouse = this.toGame(e);
-		for (const code of ['Mouse0', 'Mouse1', 'Mouse2']) this.release(code);
+		this.syncButtons(e.type === 'pointercancel' ? 0 : e.buttons);
 	}
 
 	lockPointer() {
