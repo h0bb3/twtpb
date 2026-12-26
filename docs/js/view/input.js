@@ -63,10 +63,11 @@ export class Input {
 		this.unlockedAt = -Infinity;
 		this.onPointerLost = () => {};
 		this.onPadLost = () => {};
-		this.padIndex = null;		// the gamepad that was read last, also while the window is not in front
-		this.isPadLost = false;		// it went away, and none has come since
+		this.padKey = null;			// the gamepad that was read last, also while the window is not in front
+		this.padsHeld = new Map();	// what was held on each gamepad then
+		this.hasLostPad = false;
 		this.shipAt = () => this.mouse;
-		this.wasStart = this.isStartPressed = false;
+		this.isStartPressed = false;
 		this.hadFocus = true;
 		this.onFirstUse = () => {};
 		this.listen();
@@ -174,6 +175,7 @@ export class Input {
 		this.spendAll();	// letting go of a button after coming back is not a click
 		this.touches.clear();
 		this.taken.clear();
+		this.hadFocus = false;	// there may be no frame before it is back
 	}
 
 	/** A finger holds it, and has not done so since before a pause. */
@@ -381,21 +383,14 @@ export class Input {
 	updatePad() {
 		const hasFocus = document.hasFocus(), isBack = hasFocus && !this.hadFocus;
 		this.hadFocus = hasFocus;
-		let pads = [];
-		try {
-			// it belongs to the window in front, as the keys do
-			if (hasFocus) pads = [...navigator.getGamepads?.() ?? []].filter(pad => pad?.connected);
-		} catch { /* not allowed in this frame */ }
-		this.pad = pads[0] ?? null;
-		let isReplaced = false;
-		if (hasFocus) {		// without it no gamepad is seen, and none is lost
-			if (this.padIndex !== null && !pads.some(pad => pad.index === this.padIndex)) {
-				this.isPadLost = true;
-				if (this.isPlaying) this.onPadLost();
-			}
-			this.padIndex = this.pad?.index ?? null;
-			isReplaced = this.isPadLost && this.pad !== null;
-			if (isReplaced) this.isPadLost = false;
+		this.pad = null;
+		let fresh = [];		// the buttons that are pressed now and were not at the last frame
+		if (hasFocus) {		// it belongs to the window in front, as the keys do; without focus none is seen, and none is lost
+			let pads = [];
+			try {
+				pads = [...navigator.getGamepads?.() ?? []].filter(pad => pad?.connected);
+			} catch { /* not allowed in this frame */ }
+			fresh = this.choosePad(pads, isBack);
 		}
 
 		// the stick as four keys, with some slack
@@ -407,23 +402,41 @@ export class Input {
 		}
 
 		this.padButtonPressed = -1;
-		if (isBack || isReplaced) {
-			this.padButton = this.firstPadButton();		// held since before, or to wake it: not pressed now
-			this.wasStart = true;
+		if (isBack) this.padButton = this.firstPadButton();		// held since before: not pressed now
+		if (this.padButton >= 0 && !this.isPadDown(this.padButton)) this.padButton = -1;
+		const isStandard = this.pad?.mapping === 'standard';
+		const pressed = fresh.find(ix => !(isStandard && ix >= 12 && ix <= 15));	// the cross is a stick
+		if (this.padButton < 0 && pressed !== undefined) {
+			this.padButton = this.padButtonPressed = pressed;
+			this.onFirstUse();
 		}
-		if (this.padButton >= 0) {
-			if (!this.isPadDown(this.padButton)) this.padButton = -1;
-		} else {
-			const ix = this.firstPadButton();
-			const isCross = this.pad?.mapping === 'standard' && ix >= 12 && ix <= 15;
-			if (ix >= 0 && !isCross) {
-				this.padButton = this.padButtonPressed = ix;
-				this.onFirstUse();
-			}
+		this.isStartPressed = isStandard && fresh.includes(9);	// also while another button is held
+	}
+
+	/**
+	 * Reads the same gamepad as before while it is there; in the menu also another, when a button of it is pressed.
+	 * Tells when the one that was read is gone. Returns the buttons of the chosen one that have just been pressed.
+	 */
+	choosePad(pads, isBack) {
+		const key = pad => `${pad.index} ${pad.id}`;	// another gamepad may get the same place
+		const before = this.padsHeld;
+		this.padsHeld = new Map(pads.map(pad => [key(pad), pad.buttons.flatMap((b, ix) => b.pressed ? [ix] : [])]));
+		const fresh = pad => {
+			const held = this.padsHeld.get(key(pad)), last = before.get(key(pad));
+			// one that comes back may have a button held, or pressed to wake it: that must not press Continue
+			if (isBack || (!last && this.hasLostPad)) return [];
+			return last ? held.filter(ix => !last.includes(ix)) : held;
+		};
+
+		let pad = pads.find(pad => key(pad) === this.padKey);
+		if (!pad && this.padKey !== null) {
+			this.hasLostPad = true;
+			this.onPadLost();
 		}
-		const isStart = this.pad?.mapping === 'standard' && this.isPadDown(9);
-		this.isStartPressed = isStart && !this.wasStart;	// also while another button is held
-		this.wasStart = isStart;
+		if (!pad || (!this.isPlaying && !fresh(pad).length)) pad = pads.find(pad => fresh(pad).length) ?? pad ?? pads[0];
+		this.pad = pad ?? null;
+		this.padKey = pad ? key(pad) : null;
+		return pad ? fresh(pad) : [];
 	}
 
 	/** Where the stick is, -1000..1000 each way. The other stick and the cross of a standard gamepad work as well. */

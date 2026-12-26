@@ -777,7 +777,10 @@ def pad(p):
     p.tab.evaluate('() => { pad.buttons[9].pressed = true; navigator.getGamepads = () => [pad]; }')
     p.wait()
     p.is_state('Playing paused')
-    p.tab.evaluate('pad.buttons[7].pressed = pad.buttons[9].pressed = false')
+    p.tab.evaluate('pad.buttons[7].pressed = false')     # one at a time: the other is still not pressed anew
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('pad.buttons[9].pressed = false')
     p.wait()
     push(9)
     p.is_state('Playing')
@@ -785,6 +788,79 @@ def pad(p):
     p.tab.evaluate('navigator.getGamepads = () => [null, { ...pad, index: 1 }]')
     p.wait()
     p.is_state('Playing paused')
+    push(9)
+    p.is_state('Playing')
+    # the first comes back beside it, with a button held, and is used as soon as it is pressed
+    push(9)
+    p.tab.evaluate('''() => {
+        globalThis.other = { ...pad, index: 1, buttons: pad.buttons.map(() => ({ pressed: false })) };
+        navigator.getGamepads = () => [null, other];
+    }''')
+    p.wait()
+    p.tab.evaluate('() => { pad.buttons[7].pressed = true; navigator.getGamepads = () => [pad, other]; }')
+    p.wait()
+    p.is_state('Playing paused')
+    p.expect('input.pad.index', 1)
+    p.tab.evaluate('pad.buttons[7].pressed = false')
+    p.wait()
+    push(9)
+    p.is_state('Playing')
+    p.expect('input.pad.index', 0)
+    # while playing nobody else takes over, and the one that is used is the one that is missed
+    p.tab.evaluate('other.buttons[9].pressed = true')
+    p.wait()
+    p.is_state('Playing')
+    p.expect('input.pad.index', 0)
+    p.tab.evaluate('() => { other.buttons[9].pressed = false; navigator.getGamepads = () => [null, other]; }')
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('navigator.getGamepads = () => [pad, other]')
+    p.wait()
+    p.tab.evaluate('other.buttons[9].pressed = true')
+    p.wait()
+    p.is_state('Playing')
+    p.expect('input.pad.index', 1)
+    p.tab.evaluate('() => { other.buttons[9].pressed = false; navigator.getGamepads = () => [pad]; }')
+    p.wait()
+    p.is_state('Playing paused')
+    push(9)
+    p.is_state('Playing')
+    # another gamepad in the same place between two frames
+    p.tab.evaluate('navigator.getGamepads = () => [{ ...pad, id: "Another pad" }]')
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('navigator.getGamepads = () => [pad]')
+    p.wait()
+    # gone at the very frame after Continue
+    p.tab.evaluate('''() => {
+        const go = twtpb.model.setPause;
+        twtpb.model.setPause = function (isPaused) {
+            go.call(this, isPaused);
+            if (!isPaused) { navigator.getGamepads = () => []; delete twtpb.model.setPause; }
+        };
+    }''')
+    push(0)
+    p.is_state('Playing paused')
+    p.tab.evaluate('navigator.getGamepads = () => [pad]')
+    p.wait()
+    # Start is held when the window comes back, and no frame was drawn while it was away
+    p.tab.evaluate('() => { dispatchEvent(new Event("blur")); pad.buttons[9].pressed = true; }')
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('pad.buttons[9].pressed = false')
+    p.wait()
+    # Start pauses while firing, and is let go last: it must not press Continue then
+    push(9)
+    p.is_state('Playing')
+    p.tab.evaluate('pad.buttons[7].pressed = true')
+    p.wait()
+    p.tab.evaluate('pad.buttons[9].pressed = true')
+    p.wait()
+    p.tab.evaluate('pad.buttons[7].pressed = false')
+    p.wait()
+    p.is_state('Playing paused')
+    p.tab.evaluate('pad.buttons[9].pressed = false')
+    p.wait()
     push(9)
     p.is_state('Playing')
     # without a gamepad the game can go on with the keyboard, and is not paused again

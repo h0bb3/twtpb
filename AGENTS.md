@@ -60,7 +60,8 @@ Two things live here:
   has no use for that key: `Input.isBrowsers`. While playing, what is bound stays the game's: Ctrl+S is the next ability.
 - A gamepad that goes away while playing pauses (`Input.onPadLost`), also when another is left. What is held when one comes
   back means nothing until it is pressed again: a loose cable must not press Continue. Without the focus no gamepad is seen,
-  and that is not a loss. Start pauses, and goes on from the first page of the menu only.
+  and that is not a loss. While playing the same gamepad is read all the time; in the menu any that is pressed takes over.
+  Start pauses, and goes on from the first page of the menu only; further in it is a button like the others.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 
