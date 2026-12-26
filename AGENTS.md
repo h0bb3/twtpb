@@ -64,12 +64,17 @@ Two things live here:
 - Chrome can lose the WebGL context for a second just after it has started. The game then waits and makes everything
   again (`Gfx.restore`), so everything on the graphics card must be made through `Gfx.keep`.
 
+- NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the
+  glow, the icons. `canAntialias` in `gfx.js` turns it off there only; Direct3D, Vulkan and Intel draw every frame right.
+  A picture of one frame does not show it: `tests/test_flicker.py` draws the same moment 150 times.
+
 ## Tests
 
 Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them before a push:
 
     python tests/test_model.py              # plays the rules through all levels, two loops (a minute)
     python tests/test_ui.py [folder]        # mouse, keyboard, touch and gamepad, from the menu to the highscores
+    python tests/test_flicker.py [args]     # one moment drawn 150 times; args go to Chrome
     python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
 
 To play it here: `python -m http.server -d docs` and open http://localhost:8000.

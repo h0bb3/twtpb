@@ -95,11 +95,24 @@ const MAX_QUADS = 8192;
 
 export const Blend = { Add: 'add', Alpha: 'alpha', AlphaAdd: 'alphaAdd', Glow: 'glow', Premultiplied: 'premultiplied', None: 'none' };
 
+/**
+ * NVIDIA's OpenGL (Chrome on Linux) leaves layers out of random frames of an antialiased canvas, so the picture flickers.
+ * The name of the card is only known once there is a context, and then it is too late to choose: ask another canvas.
+ */
+function canAntialias() {
+	const gl = document.createElement('canvas').getContext('webgl2', { antialias: false });
+	if (!gl) return true;
+	const info = gl.getExtension('WEBGL_debug_renderer_info');
+	const card = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+	gl.getExtension('WEBGL_lose_context')?.loseContext();
+	return !/NVIDIA/i.test(card) || /Direct3D|Vulkan|Metal/i.test(card);
+}
+
 export class Gfx {
 	constructor(canvas) {
 		this.canvas = canvas;
 		const gl = this.gl = canvas.getContext('webgl2', {
-			alpha: false, antialias: true, depth: true, powerPreference: 'high-performance',
+			alpha: false, antialias: canAntialias(), depth: true, powerPreference: 'high-performance',
 		});
 		if (!gl) throw new Error('WebGL 2 is needed to play.');
 		this.kept = [];			// textures and meshes, to make again
