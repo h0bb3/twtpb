@@ -51,6 +51,9 @@ Two things live here:
   credits follow the height it gets; the original had them at a fixed place, with the logo on top of the last lines.
 - When one of two held mouse buttons is let go, Chrome sends `pointermove`, not `pointerup`. `Input` therefore follows
   `buttons` in every mouse event, and does not take a `pointerup` to mean that all of them are up.
+- Fingers use the codes of the mouse (`Mouse0`, `Mouse2`), so `Input` keeps apart who holds what (`mouseButtons`, `touches`):
+  neither may let go of what the other holds. What is held when the window loses the focus is spent, not released: the mouse still says that
+  the button is down when it comes back, and letting go of it then would press Continue.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

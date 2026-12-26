@@ -107,6 +107,12 @@ export class GameController {
 		if (this.model.getState() === State.Playing) this.model.setPause(true);
 	}
 
+	/** What was held is let go without a click, also where any press goes on. */
+	loseFocus() {
+		this.pause();
+		for (const button of [this.briefingButton, this.gameOverButton, this.epilogueButton, this.menu.credits]) button.reset();
+	}
+
 	isShowingBriefing() {
 		return !this.model.isPaused && this.model.getState() === State.WaitingForNextLevel &&
 			this.time - this.bossKilledTime > (this.core.gameView.isRiftExploding ? 5.5 : 2.5);

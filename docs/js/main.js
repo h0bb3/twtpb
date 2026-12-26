@@ -202,7 +202,7 @@ async function main() {
 	};
 	controller = new GameController(core, model);
 
-	addEventListener('blur', () => controller.pause());
+	addEventListener('blur', () => controller.loseFocus());
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) {
 			controller.pause();

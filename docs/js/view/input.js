@@ -47,7 +47,8 @@ export class Input {
 		this.wheelSteps = 0;
 		this.wheel = 0;
 		this.isPlaying = false;		// the pointer steers the ship, and is not an arrow
-		this.spent = new Set();		// keys that were held when the game became a menu or the reverse
+		this.mouseButtons = new Set();	// what the mouse holds; fingers use the same codes, see touches
+		this.spent = new Set();		// mouse buttons held since before the game became a menu: they mean nothing until let go
 		this.touches = new Map();
 		this.usesTouch = false;
 		this.taps = [];
@@ -77,7 +78,7 @@ export class Input {
 			if (e.key.length === 1 && !e.ctrlKey && !e.altKey) this.typed += e.key;
 		});
 		addEventListener('keyup', e => this.release(e.code));
-		addEventListener('blur', () => this.releaseAll());
+		addEventListener('blur', () => this.loseFocus());
 
 		surface.addEventListener('contextmenu', e => e.preventDefault());
 		surface.addEventListener('wheel', e => {
@@ -123,22 +124,28 @@ export class Input {
 
 	release(code) {
 		this.key(code).isHeld = false;
-		this.spent.delete(code);
 	}
 
 	/** What is held now means nothing until it is pressed again: the last shot must not press a button in the menu. */
 	spendAll() {
-		for (const [code, key] of this.keys) {
-			if (key.isHeld) this.spent.add(code);
+		for (const code of this.mouseButtons) this.spent.add(code);
+		this.mouseButtons.clear();
+		for (const key of this.keys.values()) {
 			key.isHeld = key.wasTapped = key.isDown = key.isPressed = key.isReleased = false;
 			key.count = 0;
 		}
 		for (const touch of this.touches.values()) touch.isSpent = true;
 	}
 
-	releaseAll() {
-		for (const key of this.keys.values()) key.isHeld = false;
+	/** The window is no longer in front, and may not hear when things are let go. */
+	loseFocus() {
+		this.spendAll();	// letting go of a button after coming back is not a click
 		this.touches.clear();
+	}
+
+	/** A finger holds it, and has not done so since before a pause. */
+	isTouched(code) {
+		return [...this.touches.values()].some(touch => touch.code === code && !touch.isSpent);
 	}
 
 	toGame(e) {
@@ -170,7 +177,10 @@ export class Input {
 			this.mouseMoved = true;
 			if (this.isPlaying) this.lockPointer();
 		}
-		this.hold(`Mouse${e.button}`);
+		// pressed now, whatever was missed outside the window
+		this.spent.delete(`Mouse${e.button}`);
+		this.mouseButtons.delete(`Mouse${e.button}`);
+		this.syncButtons(e.buttons);
 	}
 
 	pointerMove(e) {
@@ -203,13 +213,20 @@ export class Input {
 		this.syncButtons(e.buttons);
 	}
 
-	/** Makes the mouse buttons those of PointerEvent.buttons. One that is spent stays so until it is let go. */
+	/**
+	 * Makes the mouse buttons those of PointerEvent.buttons. One that is spent stays so until it is let go, and what a
+	 * finger holds is not the mouse's to let go.
+	 */
 	syncButtons(buttons) {
 		for (const [bit, code] of MOUSE_BUTTONS) {
-			const isHeld = (buttons & bit) !== 0;
-			if (!isHeld) this.spent.delete(code);
-			if (isHeld && !this.key(code).isHeld && !this.spent.has(code)) this.hold(code);
-			else if (!isHeld && this.key(code).isHeld) this.release(code);
+			if (buttons & bit) {
+				if (this.spent.has(code) || this.mouseButtons.has(code)) continue;
+				this.mouseButtons.add(code);
+				this.hold(code);
+			} else {
+				this.spent.delete(code);
+				if (this.mouseButtons.delete(code) && !this.isTouched(code)) this.release(code);
+			}
 		}
 	}
 
@@ -239,9 +256,9 @@ export class Input {
 			const touch = this.touches.get(e.pointerId);
 			if (!touch) return;
 			this.touches.delete(e.pointerId);
-			// another finger may hold the same
-			const isShared = [...this.touches.values()].some(({ code, isSpent }) => code === touch.code && !isSpent);
-			if (!isShared) this.release(touch.code);
+			if (!this.isPlaying) this.mouse = this.toGame(e);	// a mouse may have moved since
+			// another finger, or the mouse, may hold the same
+			if (!this.isTouched(touch.code) && !this.mouseButtons.has(touch.code)) this.release(touch.code);
 			return;
 		}
 		if (!document.pointerLockElement) this.mouse = this.toGame(e);
