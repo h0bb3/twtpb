@@ -112,6 +112,8 @@ export class Input {
 			this.release(e.code);
 		});
 		addEventListener('blur', () => this.loseFocus());
+		// fullscreen by a second finger: the one that steers has not moved because the picture has
+		addEventListener('resize', () => { for (const touch of this.touches.values()) touch.isMisplaced = true; });
 		document.addEventListener('visibilitychange', () => { if (document.hidden) this.loseFocus(); });	// there may be no blur
 
 		surface.addEventListener('contextmenu', e => e.preventDefault());
@@ -267,11 +269,12 @@ export class Input {
 			const touch = this.touches.get(e.pointerId);
 			if (!touch) return;
 			const at = this.toGame(e);
-			if (touch.steers) {
+			if (touch.steers && !touch.isMisplaced) {
 				this.moved.x += (at.x - touch.x) * TOUCH_SPEED;
 				this.moved.y += (at.y - touch.y) * TOUCH_SPEED;
 			}
 			touch.x = at.x; touch.y = at.y;
+			touch.isMisplaced = false;
 			if (!this.isPlaying) this.mouse = at;
 			return;
 		}

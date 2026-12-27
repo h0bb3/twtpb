@@ -5,7 +5,9 @@ export function keepFromGame(element, input) {
 	for (const kind of ['pointerdown', 'pointermove']) {
 		element.addEventListener(kind, e => {
 			e.stopPropagation();
-			if (e.pointerType !== 'touch') input.spendButtons(e.buttons);
+			if (e.pointerType === 'touch') return;
+			input.spendButtons(e.buttons);
+			input.syncButtons(e.buttons);	// one of two held may be let go here, which gives a move
 		});
 	}
 }
@@ -18,6 +20,7 @@ export function listenToButton(button, input, press) {
 		press();
 	};
 	keepFromGame(button, input);
+	button.addEventListener('pointerdown', () => { pressedAt = -Infinity; });	// a new press
 	button.addEventListener('mousedown', e => e.preventDefault());	// the focus stays, as in the field of a name
 	button.addEventListener('click', e => {
 		if (e.timeStamp - pressedAt > 500) pressOnce();		// if a browser gives a click for a second finger after all

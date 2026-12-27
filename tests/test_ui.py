@@ -1048,6 +1048,20 @@ def corner(p):
         press('mute')
         p.is_state('Playing')
     p.expect('fired', 0)
+    if not is_touch:                    # one of two held buttons is let go over it
+        p.tab.mouse.move(*p.at(400, 300))
+        p.tab.mouse.down()
+        p.tab.mouse.down(button='right')
+        ids['mute'].hover()
+        p.wait()
+        p.expect('[input.isDown("Mouse0"), input.isDown("Mouse2")].join()', 'true,true')
+        p.tab.mouse.up()
+        p.wait()
+        p.expect('[input.isDown("Mouse0"), input.isDown("Mouse2")].join()', 'false,true')
+        p.tab.mouse.move(*p.at(400, 300))
+        p.tab.mouse.up(button='right')
+        p.wait()
+        nothing_pressed()
     p.press('Space')                    # which does not press the button again
     shows('mute', False)
     assert p.ask('fired') > 0
@@ -1059,6 +1073,29 @@ def corner(p):
             button.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX, clientY, bubbles: true }));
             button.click(); }""", [box['x'] + 20, box['y'] + 20])
         shows('mute', True)
+        p.tab.evaluate("""([clientX, clientY]) => {
+            const button = document.getElementById('mute-button');
+            button.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX, clientY, bubbles: true }));
+            button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 8, isPrimary: true, clientX, clientY, bubbles: true }));
+            button.click(); }""", [box['x'] + 20, box['y'] + 20])
+        shows('mute', True)             # off and on again: a new press counts at once
+        # the picture changes its size under the finger that steers: the ship stays, and then follows it again
+        moved = p.tab.evaluate("""() => {
+            const { input } = twtpb, surface = document.getElementById('surface'), stage = document.getElementById('stage');
+            const send = (kind, clientX) => surface.dispatchEvent(new PointerEvent(kind,
+                { pointerType: 'touch', pointerId: 9, isPrimary: true, clientX, clientY: 200, bubbles: true }));
+            send('pointerdown', 200);
+            const width = stage.style.width;
+            dispatchEvent(new Event('resize'));
+            stage.style.width = '200px';
+            send('pointermove', 200);
+            const first = input.moved.x;
+            send('pointermove', 210);
+            const then = input.moved.x;
+            send('pointerup', 210);
+            stage.style.width = width;
+            return [first, then > 0]; }""")
+        assert moved == [0, True], moved
 
 
 def corner_covering(p):
