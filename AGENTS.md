@@ -70,7 +70,7 @@ Two things live here:
   on the page, and `#surface` and `#name` follow them. When zoomed in they are not used, or zooming would shrink the picture.
 - M turns all sound off and on (`Audio.setMuted`), by the gain that everything goes through and never by the volumes of the
   settings, and only until the page is closed. The original had no such key, so a control that is set to M goes first, and
-  nothing on the screen tells of it. Raising a volume in Options turns the sound on again.
+  only the button in the corner tells of it. Raising a volume in Options turns the sound on again.
 - Alt+Enter turns fullscreen on and off (`Input.onFullscreen`), also in the splash and while paused. That Enter is never
   held, so it presses nothing in the menu; in the name field (a form) it is left alone. Alt is down before the Enter
   comes, so Alt set as the fire button chooses nothing in menus and briefings (`Input.confirmKey`). The original had the key
@@ -80,6 +80,11 @@ Two things live here:
   gamepad is still read, or its pages of the menu would close). What is held when it closes, also a mouse button dragged
   out of it, is spent until let go; the button and the box keep their pointer events from `Input`. The button is in the page's corner, faint while playing and hidden then
   if it would lie on the picture. A control set to the `?` key goes first, and in a name it is not a help key.
+- Sound and fullscreen have buttons beside the `?` (`view/corner.js`), for fingers and the mouse. They read how it is every
+  frame, so M, Alt+Enter, Options and the browser need not tell them. They come when the game is loaded, and unlike the `?`
+  they are hidden also in menus if they would lie on the picture or the name field. The three stand in a column where the
+  room is beside the picture (at 1440x900 there are only 120 px) and in a row where it is above; upright on a phone the
+  picture starts below them, also under a notch in fullscreen.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

@@ -949,6 +949,149 @@ def help_touch(p):
     p.is_state('Playing paused')
 
 
+def corner(p):
+    """The buttons for sound and fullscreen beside the ?: they show how it is, and press nothing in the game."""
+    is_touch = p.tab.evaluate("matchMedia('(pointer: coarse)').matches")
+    names = ('help', 'mute', 'full')
+    ids = {name: p.tab.locator(f'#{name}-button') for name in names}
+    press = (lambda name: ids[name].tap()) if is_touch else (lambda name: ids[name].click())
+
+    def is_clear():
+        b = p.tab.locator('#stage').bounding_box()
+        boxes = [ids[name].bounding_box() for name in names]
+        for a in boxes:
+            assert a['width'] == a['height'] == 40, a
+            assert a['x'] + a['width'] <= b['x'] or a['x'] >= b['x'] + b['width'] or a['y'] + a['height'] <= b['y'], f'on the picture: {a} {b}'
+        assert len({(a['x'], a['y']) for a in boxes}) == 3, boxes
+
+    def shows(name, wanted):
+        p.wait()
+        assert ids[name].get_attribute('aria-pressed') == str(wanted).lower(), f'{name} is not shown as {wanted} in {p.state()}'
+        assert ids[name].locator('.on').is_visible() is wanted and ids[name].locator('.off').is_visible() is not wanted
+        if name == 'mute':
+            p.expect('audio.isMuted', wanted)
+            assert ids[name].get_attribute('title') == ('Unmute sound (M)' if wanted else 'Mute sound (M)')
+        else:
+            p.expect('Boolean(document.fullscreenElement)', wanted)
+
+    def nothing_pressed():
+        p.expect('[...input.keys.values()].some(key => key.isDown || key.isHeld) || input.touches.size > 0', False)
+        assert p.tab.evaluate('document.activeElement === document.body'), 'the focus stayed on the button'
+
+    def try_all():
+        for name in ('mute', 'full'):
+            for wanted in (True, False):
+                press(name)
+                p.wait(400 if name == 'full' else 0)
+                shows(name, wanted)
+                nothing_pressed()
+                is_clear()
+
+    p.tab.locator('#mute-button').wait_for()
+    is_clear()
+    try_all()                           # in the splash, which it does not skip
+    p.expect('controller.menu.time', 0)
+    p.tap(400, 300) if is_touch else p.press('Escape')      # without a finger the game would lock the mouse later
+    p.shot('menu')
+    before = p.ask('[controller.menu.main, controller.menu.hot].join()')
+    try_all()
+    p.expect('[controller.menu.main, controller.menu.hot].join()', before)
+    p.press('m')
+    shows('mute', True)
+    p.shot('muted')
+    press('mute')
+    shows('mute', False)
+    for wanted in (True, False):
+        p.tab.keyboard.press('Alt+Enter')
+        p.wait(400)
+        shows('full', wanted)
+    # Options turns it on again, and then the button says so
+    press('mute')
+    p.ask('audio.setMuted(false)')
+    shows('mute', False)
+    # a control that is set to M is not the sound's
+    p.ask('{ controller.core.settings.kbdSetMissiles = "KeyM"; }')
+    p.wait()
+    assert ids['mute'].get_attribute('title') == 'Mute sound'
+    p.ask('{ controller.core.settings.kbdSetMissiles = "KeyV"; }')
+
+    p.ask('{ model.startGame(0, 1); model.nextLevel(); controller.briefingButton.reset(); }')
+    for _ in range(4):
+        if p.state() != 'Playing':
+            p.tap(400, 300) if is_touch else p.press('Space')
+    p.is_state('Playing')
+    p.ask('{ model.player.damage = () => {}; globalThis.fired = 0; const isFiring = input.isFiring.bind(input); input.isFiring = () => { const is = isFiring(); fired += is; return is; }; }')
+    p.wait()
+    is_clear()
+    p.shot('playing')
+    p.tab.evaluate("fired = 0")
+    if is_touch:
+        try_all()
+        p.is_state('Playing')
+    else:
+        # the mouse is locked while it plays; without that it can reach them
+        p.tab.evaluate("document.getElementById('surface').requestPointerLock = undefined; document.exitPointerLock()")
+        p.wait(300)
+        if p.state() == 'Playing paused':
+            p.press('Escape')
+        p.is_state('Playing')
+        p.tab.evaluate("fired = 0")
+        press('mute')
+        shows('mute', True)
+        nothing_pressed()
+        ids['mute'].hover()             # dragged out of it into the picture
+        p.tab.mouse.down()
+        p.tab.mouse.move(*p.at(400, 300))
+        p.wait()
+        p.tab.mouse.up()
+        shows('mute', True)
+        press('mute')
+        p.is_state('Playing')
+    p.expect('fired', 0)
+    p.press('Space')                    # which does not press the button again
+    shows('mute', False)
+    assert p.ask('fired') > 0
+    if is_touch:
+        # a second finger, which gives no click; if a browser gives one after all it is the same press
+        box = ids['mute'].bounding_box()
+        p.tab.evaluate("""([clientX, clientY]) => {
+            const button = document.getElementById('mute-button');
+            button.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX, clientY, bubbles: true }));
+            button.click(); }""", [box['x'] + 20, box['y'] + 20])
+        shows('mute', True)
+
+
+def corner_covering(p):
+    """No sound or fullscreen button on the picture, in the menu either, nor on the name field."""
+    buttons = [p.tab.locator('#mute-button'), p.tab.locator('#full-button')]
+    p.press('Escape')
+    for button in buttons:
+        assert button.is_hidden(), 'it is on the picture'
+    p.tab.set_viewport_size({'width': 1000, 'height': 600})
+    p.wait()
+    for button in buttons:
+        assert button.is_visible()
+    p.ask('{ controller.core.nameField.hide = () => {}; }')     # which the menu calls in every frame
+    p.tab.evaluate("Object.assign(document.getElementById('name').style, { top: '100px' }); document.getElementById('name').hidden = false")
+    p.wait()
+    assert buttons[0].is_hidden(), 'it is on the name field'
+
+
+def corner_loading(p):
+    """While loading there is only the ?; nor is there a button for a fullscreen that cannot be."""
+    p.tab.wait_for_function("document.getElementById('message').textContent.length > 3")
+    assert p.tab.locator('#mute-button').is_hidden() and p.tab.locator('#full-button').is_hidden()
+    p.tab.held[0].continue_()
+    wait_for_game(p.tab)
+    assert p.tab.locator('#mute-button').is_visible() and p.tab.locator('#full-button').is_hidden()
+
+
+def hold_levels_without_fullscreen(tab):
+    tab.add_init_script("Object.defineProperty(Document.prototype, 'fullscreenEnabled', { value: false }); "
+                        "Object.defineProperty(Document.prototype, 'webkitFullscreenEnabled', { value: false })")
+    hold_levels(tab)
+
+
 def help_covering(p):
     """Where the picture fills the window the ? lies on it, and is gone while playing."""
     button = p.tab.locator('#help-button')
@@ -1747,7 +1890,7 @@ def lost_early(p):
 # those who come before the game is loaded, and what is wrong then
 EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels,
          'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music, 'music_held': hold_music,
-         'hidden': watch_screen, 'hidden_early': watch_loading}
+         'hidden': watch_screen, 'hidden_early': watch_loading, 'corner_loading': hold_levels_without_fullscreen}
 
 PEOPLE = {
     'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
@@ -1777,6 +1920,11 @@ PEOPLE = {
     'help': (help_box, {'viewport': {'width': 1440, 'height': 900}}),
     'help_touch': (help_touch, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'help_covering': (help_covering, {'viewport': {'width': 800, 'height': 600}}),
+    'corner': (corner, {'viewport': {'width': 1440, 'height': 900}}),
+    'corner_upright': (corner, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'corner_lying': (corner, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'corner_covering': (corner_covering, {'viewport': {'width': 800, 'height': 600}}),
+    'corner_loading': (corner_loading, {'viewport': {'width': 1000, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }
 

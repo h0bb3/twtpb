@@ -3,6 +3,7 @@ import { WIDTH, HEIGHT, rng } from './model/common.js';
 import { Model, State } from './model/model.js';
 import { Audio } from './view/audio.js';
 import { Files } from './view/files.js';
+import { CornerButtons } from './view/corner.js';
 import { Blend, Gfx, rgb } from './view/gfx.js';
 import { GameController, STEP } from './view/gamecontroller.js';
 import { GameView, normalizedPeriod } from './view/gameview.js';
@@ -290,6 +291,7 @@ async function main() {
 	});
 	input.onHelp = () => help.show();
 	input.isCovered = () => help.isOpen;
+	const corner = new CornerButtons($('mute-button'), $('full-button'), [stage, $('name')], { input, audio, fullscreen });
 
 	let assets = null;
 	for (const files = new Files(); !assets;) {
@@ -348,6 +350,7 @@ async function main() {
 		input.update(dt);
 		updateScreenLock();
 		help.update(input.isPlaying);
+		corner.update(input.isPlaying);
 		text.startFrame();
 		if (gfx.gl.isContextLost()) return;		// nothing can be seen: everything waits
 		if (isSplash) {

@@ -1,4 +1,5 @@
 // The help box of the web version: the ? in the corner of the page. The original had none of this.
+import { isOn, keepFromGame, listenToButton } from './corner.js';
 import { Input } from './input.js';
 
 const ABILITIES = ['Rapid Fire', 'Regeneration', 'Time Warp', 'Missiles'];
@@ -58,22 +59,8 @@ export class Help {
 		Object.assign(this, core, { button, dialog, stage });
 		this.isPlaying = false;
 		button.hidden = false;
-		button.addEventListener('click', () => this.show());
-		// the mouse on the button and in the box is not the game's, also when it is then dragged out of them
-		for (const element of [button, dialog]) {
-			for (const kind of ['pointerdown', 'pointermove']) {
-				element.addEventListener(kind, e => {
-					e.stopPropagation();
-					if (e.pointerType !== 'touch') this.input.spendButtons(e.buttons);
-				});
-			}
-		}
-		button.addEventListener('mousedown', e => e.preventDefault());	// the focus stays, as in the field of a name
-		// a second finger, while one steers, gives no click
-		button.addEventListener('pointerup', e => {
-			if (e.pointerType !== 'touch' || e.isPrimary) return;
-			if (document.elementFromPoint(e.clientX, e.clientY) === button) this.show();
-		});
+		listenToButton(button, this.input, () => this.show());
+		keepFromGame(dialog, this.input);
 		// a click beside the box closes it; one that began inside it, as when a text is marked, does not
 		let isBeside = false;
 		dialog.addEventListener('pointerdown', e => { isBeside = e.target === dialog; });
@@ -89,7 +76,6 @@ export class Help {
 	get isOpen() { return this.dialog.open; }
 
 	show() {
-		this.button.blur();		// Space must not press it again, and the browser gives the focus back to what had it
 		if (this.isOpen) return;
 		this.open();
 		fill(this.dialog.querySelector('.controls'), sections(this.input, this.settings, this.canFullscreen));
@@ -101,9 +87,7 @@ export class Help {
 	update(isPlaying) {
 		if (!isPlaying && !this.isPlaying) return;
 		this.isPlaying = isPlaying;
-		const a = this.button.getBoundingClientRect(), b = this.stage.getBoundingClientRect();
-		const isOnPicture = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 		this.button.classList.toggle('playing', isPlaying);
-		this.button.classList.toggle('covering', isPlaying && isOnPicture);
+		this.button.classList.toggle('covering', isPlaying && isOn(this.button, this.stage));
 	}
 }
