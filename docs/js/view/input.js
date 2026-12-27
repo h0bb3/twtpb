@@ -56,6 +56,8 @@ export class Input {
 		this.isBinding = () => false;	// the menu waits for a key to bind, and takes any
 		this.isNaming = () => false;	// the name for the highscores is written with the keys
 		this.isAway = () => false;		// the page has a button of its own to press, and the keys are the browser's
+		this.isCovered = () => false;	// the help box is over the game: keys and gamepad are not the game's
+		this.onHelp = null;			// ?
 		this.isTapZone = () => false;	// places on the screen that are buttons also while playing
 		this.stick = { up: false, down: false, left: false, right: false };
 		this.stickPressed = {};
@@ -80,7 +82,7 @@ export class Input {
 		const { surface } = this;
 		addEventListener('keydown', e => {
 			this.onFirstUse();
-			if (this.isAway() || e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
+			if (this.isAway() || this.isCovered() || e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
 			if (this.onFullscreen && this.isFullscreenKey(e)) {
 				e.preventDefault();
 				if (!e.repeat) this.onFullscreen();
@@ -93,6 +95,10 @@ export class Input {
 			e.preventDefault();
 			this.taken.add(e.code);
 			if (e.repeat) return;
+			if (this.onHelp && this.isHelpKey(e)) {
+				this.onHelp();
+				return;
+			}
 			if (this.isMuteKey(e)) {
 				this.onMute();
 				return;		// it must not be a letter of the name too, if the last life is lost before the next frame
@@ -142,6 +148,12 @@ export class Input {
 	/** M turns the sound off and on, unless it is a letter of a name, or a control is or will be set to it. */
 	isMuteKey(e) {
 		return e.code === 'KeyM' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing &&
+			!this.isNaming() && !this.isBinding() && !this.isBound(e.code);
+	}
+
+	/** ? shows the help, unless it is a letter of a name, or its key is or will be a control. */
+	isHelpKey(e) {
+		return e.key === '?' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing &&
 			!this.isNaming() && !this.isBinding() && !this.isBound(e.code);
 	}
 
@@ -405,7 +417,8 @@ export class Input {
 	// ---- the gamepad ----
 
 	updatePad() {
-		const hasFocus = document.hasFocus(), isBack = hasFocus && !this.hadFocus;
+		// under the help box no gamepad is seen, as without the focus: what is held when it closes is not pressed anew
+		const hasFocus = document.hasFocus() && !this.isCovered(), isBack = hasFocus && !this.hadFocus;
 		this.hadFocus = hasFocus;
 		this.pad = null;
 		let fresh = [];		// the buttons that are pressed now and were not at the last frame
@@ -491,6 +504,8 @@ export class Input {
 	firstPadButton() { return this.pad ? this.pad.buttons.findIndex(b => b.pressed) : -1; }
 	firstPadAxis() { return this.pad ? this.pad.axes.findIndex(a => Math.abs(a) > 0.5) : -1; }
 	padButtonName(ix) { return (this.pad?.mapping === 'standard' && PAD_NAMES[ix]) || `Button ${ix + 1}`; }
+	/** For the help: without a gamepad to ask, the names of a standard one. */
+	padHelpName(ix) { return this.pad ? this.padButtonName(ix) : PAD_NAMES[ix] ?? `Button ${ix + 1}`; }
 	padAxisName(name) {
 		const ix = this.axis(name);
 		return (this.pad?.mapping === 'standard' && ['Left X', 'Left Y', 'Right X', 'Right Y'][ix]) || `Axis ${ix + 1}`;

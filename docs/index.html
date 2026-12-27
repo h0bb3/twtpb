@@ -33,6 +33,35 @@
 	#name[hidden] { display: none; }
 	#name input, #name button, #status button { font: bold 16px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d; padding: 8px; }
 	#name input { min-width: 0; }
+	/* the ? for the help box: in the corner of the page, outside the picture where there is room */
+	#help-button {
+		position: fixed; top: max(env(safe-area-inset-top), 8px); right: max(env(safe-area-inset-right), 8px);
+		width: 40px; height: 40px; padding: 0; border-radius: 50%; cursor: pointer; opacity: .45;
+		font: bold 18px Verdana, sans-serif; color: #cde; background: #0c1a2c99; border: 1px solid #4f6f9d;
+	}
+	#help-button:hover, #help-button:focus-visible { opacity: 1; }
+	#help-button.playing { opacity: .2; }
+	#help-button.covering { visibility: hidden; }
+	#help-button[hidden] { display: none; }
+	#help {
+		padding: 0; border: 1px solid #4f6f9d; background: #06101f; color: #cde;
+		width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px);
+		font: 13px/1.4 Verdana, "DejaVu Sans", Geneva, sans-serif;
+	}
+	#help[open] { display: flex; }
+	#help::backdrop { background: #000407b3; }
+	#help .box { flex: 1; overflow: auto; padding: 16px; }
+	#help h2 { margin: 0 0 8px; font-size: 16px; color: #fff; }
+	#help h3 { margin: 10px 0 4px; font-size: 13px; color: #8fb4e8; }
+	#help .controls { columns: 2 220px; column-gap: 24px; }
+	#help section { break-inside: avoid; }
+	#help dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+	#help dt { color: #fff; font-weight: bold; }
+	#help dd { margin: 0; }
+	#help button {
+		display: block; margin: 14px auto 0; padding: 10px 24px; cursor: pointer;
+		font: bold 14px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d;
+	}
 	/* on a phone held upright the hand has the room below the picture */
 	@media (orientation: portrait) and (pointer: coarse) {
 		#surface { align-items: start; padding-top: max(env(safe-area-inset-top), 8vh); }
@@ -48,6 +77,14 @@
 	</div>
 </div>
 <form id="name" hidden><input maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your name"><button>OK</button><button type="button">Cancel</button></form>
+<button id="help-button" type="button" aria-label="Controls and shortcuts" title="Controls and shortcuts (?)" aria-haspopup="dialog" hidden>?</button>
+<dialog id="help" aria-labelledby="help-title">
+	<div class="box">
+		<h2 id="help-title">Controls</h2>
+		<div class="controls"></div>
+		<form method="dialog"><button>Close</button></form>
+	</div>
+</dialog>
 <noscript>The game needs JavaScript.</noscript>
 <script>
 	// Only for a script that does not come: main() says that it has started, and has the status and the button from then on.

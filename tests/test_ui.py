@@ -751,6 +751,171 @@ def alt_enter(p):
     p.expect(is_full, False)
 
 
+def is_help(p, wanted):
+    p.wait()
+    assert p.tab.locator('#help').is_visible() is wanted, f'{p.prefix}: the help is {"not " if wanted else ""}open in {p.state()}'
+
+
+def help_box(p):
+    """? with the mouse and the keys: it pauses a game, and nothing that is done in it or to close it reaches the game."""
+    button = p.tab.locator('#help-button')
+
+    def outside():
+        a, b = button.bounding_box(), p.tab.locator('#stage').bounding_box()
+        return a['x'] + a['width'] <= b['x'] or a['x'] >= b['x'] + b['width'] or a['y'] + a['height'] <= b['y']
+
+    assert button.is_visible() and outside(), 'the ? is on the picture'
+    p.shot('button')
+    button.click()      # in the splash, which it does not skip
+    is_help(p, True)
+    p.tab.keyboard.press('Escape')
+    is_help(p, False)
+    p.expect('controller.menu.time', 0)
+    p.press('Escape')
+    p.expect('controller.menu.main', -1)
+    for opener in ('button', '?'):
+        for closer in ('Escape', 'Enter', 'Space', '?', 'Close', 'beside'):
+            button.click() if opener == 'button' else p.press('?')
+            is_help(p, True)
+            p.press('ArrowDown')
+            if closer == 'Close':
+                p.tab.locator('#help button').click()
+            elif closer == 'beside':
+                p.tab.mouse.click(5, 450)
+            else:
+                p.press(closer)
+            is_help(p, False)
+            p.expect('[controller.menu.main, controller.menu.hot].join()', '-1,1')
+            p.expect('[...input.keys.values()].some(key => key.isDown)', False)
+            assert p.tab.evaluate('document.activeElement === document.body'), 'the focus stayed on the button'
+    # a click inside does not close it, nor one that begins there and ends beside it
+    p.press('?')
+    p.tab.locator('#help h2').click()
+    is_help(p, True)
+    p.tab.locator('#help h2').hover()
+    p.tab.mouse.down()
+    p.tab.mouse.move(5, 450)
+    p.tab.mouse.up()
+    is_help(p, True)
+    assert p.tab.locator('#help dt', has_text='Alt+Enter').is_visible()
+    assert p.tab.locator('#help dt', has_text='LB').count() == 1     # names also without a gamepad
+    assert p.tab.locator('#help h3').first.inner_text() == 'Mouse'
+    p.shot('menu')
+    p.press('Escape')
+
+    # the game: paused, and what was held is let go
+    p.ask('{ model.startGame(0, 1); model.nextLevel(); controller.briefingButton.reset(); }')
+    for _ in range(4):
+        if p.state() != 'Playing':
+            p.press('Space')
+    p.is_state('Playing')
+    p.wait()
+    p.tab.keyboard.down('ArrowLeft')
+    p.tab.keyboard.down('Space')
+    p.wait()
+    p.press('?')
+    is_help(p, True)
+    p.is_state('Playing paused')
+    p.expect('[input.isFiring(), input.isDown("ArrowLeft")].join()', 'false,false')
+    p.tab.keyboard.up('ArrowLeft')
+    p.tab.keyboard.up('Space')
+    p.shot('paused')
+    p.press('m')
+    p.expect('audio.isMuted', False)
+    p.press('Escape')
+    is_help(p, False)
+    p.is_state('Playing paused')    # Esc closed the box, and did not go on
+    p.press('Escape')
+    p.is_state('Playing')
+
+    # the gamepad is not read under it
+    p.tab.evaluate("""() => { globalThis.pad = { connected: true, index: 0, id: 'Test pad', mapping: 'standard', axes: [0, 0, 0, 0],
+            buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+        navigator.getGamepads = () => [pad]; }""")
+    p.wait()
+    p.press('?')
+    p.tab.evaluate('pad.buttons[9].pressed = true')
+    p.wait()
+    p.is_state('Playing paused')
+    p.press('Escape')
+    p.wait()
+    p.is_state('Playing paused')    # held since under the box
+    p.tab.evaluate('pad.buttons[9].pressed = false')
+    p.wait()
+
+    # the controls as they are set; a control that is set to ? goes first
+    p.ask('{ controller.core.settings.kbdFire = "KeyJ"; }')
+    p.press('?')
+    assert p.tab.locator('#help dt', has_text='J').count() == 1
+    p.press('Escape')
+    p.ask('{ Object.assign(controller.core.settings, { kbdFire: "Slash" }); }')
+    p.press('?')
+    is_help(p, False)
+    p.is_state('Playing')   # it is the fire button there, which chooses Continue
+    p.ask('{ controller.core.settings.kbdFire = "Space"; }')
+
+    # in a name ? is not for the help
+    p.die()
+    p.is_state('WaitingForName')
+    p.wait()
+    p.press('?')
+    is_help(p, False)
+    p.ask('{ input.usesTouch = true; }')    # the field of a phone
+    p.tab.locator('#name input').wait_for()
+    p.tab.keyboard.type('a?b')
+    is_help(p, False)
+    assert p.tab.locator('#name input').input_value() == 'a?b'
+
+
+def help_touch(p):
+    """? with a finger, on a screen upright: below the picture's row, and the box fits."""
+    button, size = p.tab.locator('#help-button'), p.tab.viewport_size
+    a, b = button.bounding_box(), p.tab.locator('#stage').bounding_box()
+    assert a['y'] + a['height'] <= b['y'] or a['x'] >= b['x'] + b['width'], f'the ? is on the picture: {a} {b}'
+    assert a['width'] >= 40 and a['height'] >= 40, a
+    p.shot('button')
+    p.tap(400, 300)
+    p.tap(400, 162); p.tap(400, 432); p.tap(155, 282)
+    p.tap(400, 300); p.tap(400, 300); p.tap(400, 300)
+    p.is_state('Playing')
+    p.wait()
+    p.shot('playing')
+    button.tap()
+    is_help(p, True)
+    p.is_state('Playing paused')
+    box = p.tab.locator('#help').bounding_box()
+    assert box['x'] >= 0 and box['y'] >= 0 and box['x'] + box['width'] <= size['width'] and box['y'] + box['height'] <= size['height'], box
+    p.shot('open')
+    assert p.tab.locator('#help h3').first.inner_text() == 'Touch'
+    p.tab.locator('#help button').scroll_into_view_if_needed()
+    p.tab.locator('#help button').tap()
+    is_help(p, False)
+    p.is_state('Playing paused')
+    p.expect('input.touches.size', 0)
+    button.tap()
+    is_help(p, True)
+    p.tab.touchscreen.tap(4, size['height'] - 4)    # beside it
+    is_help(p, False)
+    p.is_state('Playing paused')
+    p.tap(400, 162)
+    p.is_state('Playing')
+
+
+def help_covering(p):
+    """Where the picture fills the window the ? lies on it, and is gone while playing."""
+    button = p.tab.locator('#help-button')
+    p.press('Escape')
+    assert button.is_visible()
+    p.click(400, 162); p.click(400, 432); p.click(155, 282)
+    p.click(400, 300); p.click(400, 300); p.click(400, 300)
+    p.is_state('Playing')
+    p.wait()
+    assert button.is_hidden(), 'the ? is on the game'
+    p.press('Escape')
+    p.wait()
+    assert button.is_visible()
+
+
 def touch(p):
     p.tap(400, 300)
     p.shot('menu')
@@ -1561,6 +1726,9 @@ PEOPLE = {
     'shortcuts': (shortcuts, {'viewport': {'width': 800, 'height': 600}}),
     'mute': (mute, {'viewport': {'width': 1000, 'height': 600}}),
     'alt_enter': (alt_enter, {'viewport': {'width': 1000, 'height': 600}}),
+    'help': (help_box, {'viewport': {'width': 1440, 'height': 900}}),
+    'help_touch': (help_touch, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'help_covering': (help_covering, {'viewport': {'width': 800, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }
 

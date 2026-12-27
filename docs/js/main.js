@@ -6,6 +6,7 @@ import { Files } from './view/files.js';
 import { Blend, Gfx, rgb } from './view/gfx.js';
 import { GameController, STEP } from './view/gamecontroller.js';
 import { GameView, normalizedPeriod } from './view/gameview.js';
+import { Help } from './view/help.js';
 import { DEFAULTS, Input } from './view/input.js';
 import { TextLayer } from './view/text.js';
 import { store } from './store.js';
@@ -279,6 +280,17 @@ async function main() {
 
 	input.isAway = () => !$('retry').hidden;
 
+	const help = new Help($('help-button'), $('help'), stage, {
+		input, settings, canFullscreen: fullscreen.isPossible,
+		open() {
+			controller?.loseFocus();	// pauses a game, and lets go of what is held without a click
+			input.loseFocus();
+			if (document.pointerLockElement) document.exitPointerLock();
+		},
+	});
+	input.onHelp = () => help.show();
+	input.isCovered = () => help.isOpen;
+
 	let assets = null;
 	for (const files = new Files(); !assets;) {
 		try {
@@ -335,6 +347,7 @@ async function main() {
 		last = now;
 		input.update(dt);
 		updateScreenLock();
+		help.update(input.isPlaying);
 		text.startFrame();
 		if (gfx.gl.isContextLost()) return;		// nothing can be seen: everything waits
 		if (isSplash) {
