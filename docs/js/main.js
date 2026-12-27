@@ -275,6 +275,7 @@ async function main() {
 	const input = new Input($('surface'), canvas, settings);
 	input.onFirstUse = () => audio.unlock();
 	input.onMute = () => audio.toggleMute();
+	if (fullscreen.isPossible) input.onFullscreen = () => fullscreen.set(!fullscreen.isOn());
 
 	input.isAway = () => !$('retry').hidden;
 

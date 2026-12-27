@@ -72,6 +72,7 @@ export class Input {
 		this.hadFocus = true;
 		this.onFirstUse = () => {};
 		this.onMute = () => {};
+		this.onFullscreen = null;	// Alt+Enter, where the page can be shown that way
 		this.listen();
 	}
 
@@ -80,6 +81,11 @@ export class Input {
 		addEventListener('keydown', e => {
 			this.onFirstUse();
 			if (this.isAway() || e.target.closest?.('form')) return;	// the name field and its buttons take their own keys
+			if (this.onFullscreen && this.isFullscreenKey(e)) {
+				e.preventDefault();
+				if (!e.repeat) this.onFullscreen();
+				return;		// it is not an Enter too: nothing in the menu is pressed
+			}
 			if (e.metaKey || /^F\d+$/.test(e.key) || this.isBrowsers(e)) {
 				this.taken.delete(e.code);
 				return;
@@ -137,6 +143,11 @@ export class Input {
 	isMuteKey(e) {
 		return e.code === 'KeyM' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing &&
 			!this.isNaming() && !this.isBinding() && !this.isBound(e.code);
+	}
+
+	/** Alt+Enter, as on a PC. */
+	isFullscreenKey(e) {
+		return e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing;
 	}
 
 	/**
@@ -494,6 +505,18 @@ export class Input {
 
 	isFiring() {
 		return this.isDown('Mouse0') || this.isDown(this.settings.kbdFire) || this.isPadDown(this.settings.padFire);
+	}
+	/**
+	 * The key to fire with, where it also chooses in menus and briefings. Alt does not: it is there for Alt+Enter, and is
+	 * down before the Enter comes.
+	 */
+	confirmKey() {
+		const fire = this.settings.kbdFire;
+		return fire.startsWith('Alt') ? null : fire;
+	}
+	/** As isFiring, outside the fight. */
+	isConfirming() {
+		return this.isDown('Mouse0') || this.isDown(this.confirmKey()) || this.isPadDown(this.settings.padFire);
 	}
 	isUsingAbility() {
 		return this.isDown('Mouse2') || this.isDown(this.settings.kbdAbility) || this.isPadDown(this.settings.padAbility);

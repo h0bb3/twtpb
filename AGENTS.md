@@ -71,6 +71,10 @@ Two things live here:
 - M turns all sound off and on (`Audio.setMuted`), by the gain that everything goes through and never by the volumes of the
   settings, and only until the page is closed. The original had no such key, so a control that is set to M goes first, and
   nothing on the screen tells of it. Raising a volume in Options turns the sound on again.
+- Alt+Enter turns fullscreen on and off (`Input.onFullscreen`), also in the splash and while paused. That Enter is never
+  held, so it presses nothing in the menu; in the name field (a form) it is left alone. Alt is down before the Enter
+  comes, so Alt set as the fire button chooses nothing in menus and briefings (`Input.confirmKey`). The original had the key
+  only as far as Windows gave it, so it is not one of the controls.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

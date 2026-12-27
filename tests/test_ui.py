@@ -679,6 +679,78 @@ def mute(p):
     assert (kept['musicVolume'], kept['soundVolume']) == (0.8, 0.6) and 'isMuted' not in kept, kept
 
 
+def alt_enter(p):
+    """Alt+Enter turns fullscreen on and off, and presses nothing."""
+    is_full = 'Boolean(document.fullscreenElement)'
+
+    def toggle(wanted, repeats=0):
+        p.tab.keyboard.down('AltLeft')
+        for _ in range(1 + repeats):
+            p.tab.keyboard.down('Enter')
+        p.wait(60)
+        p.expect('input.isDown("Enter") || input.key("Enter").isHeld', False)
+        p.tab.keyboard.up('Enter')
+        p.tab.keyboard.up('AltLeft')
+        p.wait(400)
+        p.expect(is_full, wanted)
+
+    toggle(True)                    # during the splash, which it does not skip
+    p.expect('controller.menu.time', 0)     # the menu has not had a frame: the splash is still there
+    toggle(False)
+    p.press('Escape')
+    p.expect('controller.menu.hot', 1)
+    toggle(True, repeats=3)         # held: once
+    p.expect('controller.menu.main', -1)
+    toggle(False)
+    # the page of the menu that says which it is
+    p.ask('{ Object.assign(controller.menu, { main: 3, options: 0, graphics: 1, hot: -1 }); }')
+    p.wait()
+    before = p.ask('[controller.menu.main, controller.menu.options, controller.menu.graphics].join()')
+    toggle(True)
+    p.shot('full')
+    p.expect('[controller.menu.main, controller.menu.options, controller.menu.graphics].join()', before)
+    toggle(False)
+
+    # the mark does not stay on the button that can no longer be pressed
+    p.ask('{ controller.menu.graphics = 1; controller.menu.hot = 0; }')
+    p.wait()
+    toggle(True)
+    p.expect('controller.menu.hot', 1)
+    toggle(False)
+    p.expect('controller.menu.hot', 0)
+
+    # Alt as the fire button: letting go of it after Alt+Enter does not press Continue
+    p.ask('{ controller.core.settings.kbdFire = "AltLeft"; controller.menu.reset(); }')
+    p.ask('{ model.startGame(0, 1); model.nextLevel(); controller.briefingButton.reset(); }')
+    p.wait()
+    page = '[model.getState(), controller.showAbility].join()'
+    before = p.ask(page)
+    toggle(True)                    # nor does it turn the page of a briefing
+    toggle(False)
+    p.expect(page, before)
+    for _ in range(4):
+        if p.state() != 'Playing':
+            p.press('Enter')
+    p.is_state('Playing')
+    p.wait()
+    p.ask('{ model.player.damage = () => {}; controller.pause(); }')
+    p.wait()
+    toggle(True)
+    p.is_state('Playing paused')
+    toggle(False)
+    p.is_state('Playing paused')
+    p.ask('{ controller.core.settings.kbdFire = "Space"; }')
+
+    # a field of a form keeps its keys
+    p.tab.evaluate("""() => { const form = document.getElementById('name'); form.hidden = false;
+        form.querySelector('input').focus(); }""")
+    taken = p.tab.evaluate("""() => !document.querySelector('#name input').dispatchEvent(new KeyboardEvent('keydown',
+        { code: 'Enter', key: 'Enter', altKey: true, bubbles: true, cancelable: true }))""")
+    assert not taken, 'Alt+Enter was taken from the name field'
+    p.wait(300)
+    p.expect(is_full, False)
+
+
 def touch(p):
     p.tap(400, 300)
     p.shot('menu')
@@ -1488,6 +1560,7 @@ PEOPLE = {
     'keyboard': (keyboard, {'viewport': {'width': 800, 'height': 600}}),
     'shortcuts': (shortcuts, {'viewport': {'width': 800, 'height': 600}}),
     'mute': (mute, {'viewport': {'width': 1000, 'height': 600}}),
+    'alt_enter': (alt_enter, {'viewport': {'width': 1000, 'height': 600}}),
     'touch': (touch, {'viewport': {'width': 390, 'height': 780}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
 }
 

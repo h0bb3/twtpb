@@ -330,6 +330,7 @@ export class Menu {
 	doDisplay() {
 		const s = this.strings, { fullscreen } = this, isOn = fullscreen.isOn();
 		this.headline(140, s.MODE_HEADLINE);
+		if (this.hot === (isOn ? 0 : 1)) this.hot = NONE;		// Alt+Enter or Esc made it the one that cannot be pressed
 		if (this.hot === NONE) this.hot = !isOn && fullscreen.isPossible ? 0 : isOn ? 1 : BACK;
 		if (this.input.isUp() && this.hot === BACK && fullscreen.isPossible) this.setHot(isOn ? 1 : 0);
 		else if (this.input.isDownwards()) this.setHot(BACK);
@@ -534,7 +535,7 @@ export class Menu {
 
 	isChosenByKey() {
 		const { input } = this;
-		return input.isPressed(this.settings.kbdFire) || input.isPressed('Enter') || input.padButtonPressed >= 0;
+		return input.isPressed(input.confirmKey()) || input.isPressed('Enter') || input.padButtonPressed >= 0;
 	}
 
 	/** True when it is clicked. */

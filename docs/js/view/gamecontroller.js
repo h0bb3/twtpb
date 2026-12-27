@@ -326,7 +326,7 @@ export class GameController {
 		if (!this.isShowingBriefing()) return;
 		const { gameView: view, text, strings, input } = this.core, { model, time } = this;
 		view.briefingBackground(time);
-		const isPressed = input.isFiring() || input.isDown('Enter');
+		const isPressed = input.isConfirming() || input.isDown('Enter');
 
 		if (model.levelIx < 3 && model.loopCount === 0 && this.showAbility) {
 			const name = ABILITY_NAMES[model.levelIx + 1];
@@ -395,7 +395,7 @@ export class GameController {
 
 	doGameOver() {
 		const { text, strings, input } = this.core, { model } = this;
-		const isClicked = this.gameOverButton.update(input.isFiring());
+		const isClicked = this.gameOverButton.update(input.isConfirming());
 		text.label(strings.GAME_OVER.replace('%i', model.player.score), 0, 0, WIDTH, HEIGHT, MIDDLE);
 		model.playerInput(0, 0, isClicked, false, this.ability);
 	}
@@ -407,6 +407,6 @@ export class GameController {
 		const end = this.menu.drawCredits(y + 30 + height + EPILOGUE_GAP, this.time);
 		this.epilogueY -= dt * 20;
 		if (end < 0) this.epilogueY = 610;
-		if (this.epilogueButton.update(input.isFiring())) this.model.endGame();
+		if (this.epilogueButton.update(input.isConfirming())) this.model.endGame();
 	}
 }
