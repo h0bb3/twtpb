@@ -76,8 +76,9 @@ Two things live here:
   comes, so Alt set as the fire button chooses nothing in menus and briefings (`Input.confirmKey`). The original had the key
   only as far as Windows gave it, so it is not one of the controls.
 - The `?` button and key open the help box (`view/help.js`), which the original did not have. It shows the controls as
-  they are set. While it is open a game is paused and keys and gamepad are not read (`Input.isCovered`); the button and
-  the box keep their pointer events from `Input`. The button is in the page's corner, faint while playing and hidden then
+  they are set. While it is open a game is paused and nothing on keys or gamepad presses anything (`Input.isCovered`; the
+  gamepad is still read, or its pages of the menu would close). What is held when it closes, also a mouse button dragged
+  out of it, is spent until let go; the button and the box keep their pointer events from `Input`. The button is in the page's corner, faint while playing and hidden then
   if it would lie on the picture. A control set to the `?` key goes first, and in a name it is not a help key.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.

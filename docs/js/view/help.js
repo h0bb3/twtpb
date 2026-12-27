@@ -8,10 +8,11 @@ const SETS = ['SetRapidFire', 'SetRegeneration', 'SetTimeWarp', 'SetMissiles'];
 function sections(input, settings, canFullscreen) {
 	const key = name => Input.keyName(settings[`kbd${name}`]), pad = name => input.padHelpName(settings[`pad${name}`]);
 	const flyKeys = ['Left', 'Right', 'Up', 'Down'].map(key);
-	const web = [];
+	const web = [], isStandard = !input.pad || input.pad.mapping === 'standard';	// only that has Start and a cross
 	if (!input.isBound('KeyM')) web.push(['M', 'Sound off and on']);
 	if (canFullscreen) web.push(['Alt+Enter', 'Fullscreen on and off']);
-	web.push(['?', 'This help']);
+	// the keys that write ? on an American and on a Swedish keyboard: a control there goes before the help
+	web.push([input.isBound('Slash') || input.isBound('Minus') ? '? button' : '?', 'This help']);
 	const all = [
 		['Mouse', [
 			['Move', 'Fly'], ['Left button', 'Fire'], ['Right button', 'Use ability'], ['Wheel', 'Switch ability'],
@@ -24,9 +25,9 @@ function sections(input, settings, canFullscreen) {
 			['Esc', 'Pause, or one menu back'],
 		]],
 		['Gamepad', [
-			['Stick or cross', 'Fly'], [pad('Fire'), 'Fire'], [pad('Ability'), 'Use ability'],
+			[isStandard ? 'Stick or cross' : 'Stick', 'Fly'], [pad('Fire'), 'Fire'], [pad('Ability'), 'Use ability'],
 			...SETS.map((name, i) => [pad(name), ABILITIES[i]]),
-			['Start', 'Pause and go on'],
+			...isStandard ? [['Start', 'Pause and go on']] : [],
 		]],
 		['Touch', [
 			['Drag', 'Fly and fire'], ['Second finger', 'Use ability'], ['Tap an ability', 'Switch to it'],
@@ -58,10 +59,21 @@ export class Help {
 		this.isPlaying = false;
 		button.hidden = false;
 		button.addEventListener('click', () => this.show());
-		// the mouse on the button and in the box is not the game's
+		// the mouse on the button and in the box is not the game's, also when it is then dragged out of them
 		for (const element of [button, dialog]) {
-			for (const kind of ['pointerdown', 'pointermove']) element.addEventListener(kind, e => e.stopPropagation());
+			for (const kind of ['pointerdown', 'pointermove']) {
+				element.addEventListener(kind, e => {
+					e.stopPropagation();
+					if (e.pointerType !== 'touch') this.input.spendButtons(e.buttons);
+				});
+			}
 		}
+		button.addEventListener('mousedown', e => e.preventDefault());	// the focus stays, as in the field of a name
+		// a second finger, while one steers, gives no click
+		button.addEventListener('pointerup', e => {
+			if (e.pointerType !== 'touch' || e.isPrimary) return;
+			if (document.elementFromPoint(e.clientX, e.clientY) === button) this.show();
+		});
 		// a click beside the box closes it; one that began inside it, as when a text is marked, does not
 		let isBeside = false;
 		dialog.addEventListener('pointerdown', e => { isBeside = e.target === dialog; });
@@ -70,16 +82,14 @@ export class Help {
 			if (e.key !== '?') return;
 			e.preventDefault();
 			e.stopPropagation();	// or the game would open it again
-			dialog.close();
+			if (!e.repeat) dialog.close();	// held since it opened
 		});
-		// the browser gives the focus back to the button, where Space would open the box again
-		dialog.addEventListener('close', () => document.activeElement?.blur?.());
 	}
 
 	get isOpen() { return this.dialog.open; }
 
 	show() {
-		this.button.blur();
+		this.button.blur();		// Space must not press it again, and the browser gives the focus back to what had it
 		if (this.isOpen) return;
 		this.open();
 		fill(this.dialog.querySelector('.controls'), sections(this.input, this.settings, this.canFullscreen));

@@ -50,6 +50,7 @@ export class Input {
 		this.isPlaying = false;		// the pointer steers the ship, and is not an arrow
 		this.mouseButtons = new Set();	// what the mouse holds; fingers use the same codes, see touches
 		this.spent = new Set();		// mouse buttons held since before the game became a menu: they mean nothing until let go
+		this.padSpent = new Set();	// the same for buttons of the gamepad that were held under the help box
 		this.touches = new Map();
 		this.usesTouch = false;
 		this.taps = [];
@@ -204,6 +205,13 @@ export class Input {
 			key.count = 0;
 		}
 		for (const touch of this.touches.values()) touch.isSpent = true;
+	}
+
+	/** The mouse holds these (PointerEvent.buttons) over something that is not the game: nothing until they are let go. */
+	spendButtons(buttons) {
+		for (const [bit, code] of MOUSE_BUTTONS) {
+			if (buttons & bit && !this.mouseButtons.has(code)) this.spent.add(code);
+		}
 	}
 
 	/** The window is no longer in front, and may not hear when things are let go. */
@@ -417,8 +425,7 @@ export class Input {
 	// ---- the gamepad ----
 
 	updatePad() {
-		// under the help box no gamepad is seen, as without the focus: what is held when it closes is not pressed anew
-		const hasFocus = document.hasFocus() && !this.isCovered(), isBack = hasFocus && !this.hadFocus;
+		const hasFocus = document.hasFocus(), isBack = hasFocus && !this.hadFocus;
 		this.hadFocus = hasFocus;
 		this.pad = null;
 		let fresh = [];		// the buttons that are pressed now and were not at the last frame
@@ -429,17 +436,25 @@ export class Input {
 			} catch { /* not allowed in this frame */ }
 			fresh = this.choosePad(pads, isBack);
 		}
+		// Under the help box the gamepad stays, so that its pages of the menu do, but nothing on it is pressed; what is
+		// held when the box closes is spent until let go.
+		const isCovered = this.isCovered();
+		for (const ix of this.padSpent) if (this.pad?.buttons[ix]?.pressed !== true) this.padSpent.delete(ix);
+		if (isCovered) {
+			this.pad?.buttons.forEach((button, ix) => { if (button.pressed) this.padSpent.add(ix); });
+			fresh = [];
+		}
 
 		// the stick as four keys, with some slack
 		const { x, y } = this.padStick();
 		for (const [name, value] of [['up', -y], ['down', y], ['left', -x], ['right', x]]) {
 			const isOn = value > (this.stick[name] ? 200 : 500);
-			this.stickPressed[name] = isOn && !this.stick[name];
+			this.stickPressed[name] = isOn && !this.stick[name] && !isCovered;
 			this.stick[name] = isOn;
 		}
 
 		this.padButtonPressed = -1;
-		if (isBack) this.padButton = this.firstPadButton();		// held since before: not pressed now
+		if (isBack || isCovered) this.padButton = this.firstPadButton();		// held since before: not pressed now
 		if (this.padButton >= 0 && !this.isPadDown(this.padButton)) this.padButton = -1;
 		const isStandard = this.pad?.mapping === 'standard';
 		const pressed = fresh.find(ix => !(isStandard && ix >= 12 && ix <= 15));	// the cross is a stick
@@ -500,9 +515,9 @@ export class Input {
 		return ix >= 0 ? ix : (this.pad.mapping === 'standard' ? 2 : 0) + (isY ? 1 : 0);
 	}
 
-	isPadDown(ix) { return this.pad?.buttons[ix]?.pressed === true; }
+	isPadDown(ix) { return this.pad?.buttons[ix]?.pressed === true && !this.padSpent.has(ix); }
 	firstPadButton() { return this.pad ? this.pad.buttons.findIndex(b => b.pressed) : -1; }
-	firstPadAxis() { return this.pad ? this.pad.axes.findIndex(a => Math.abs(a) > 0.5) : -1; }
+	firstPadAxis() { return this.pad && !this.isCovered() ? this.pad.axes.findIndex(a => Math.abs(a) > 0.5) : -1; }
 	padButtonName(ix) { return (this.pad?.mapping === 'standard' && PAD_NAMES[ix]) || `Button ${ix + 1}`; }
 	/** For the help: without a gamepad to ask, the names of a standard one. */
 	padHelpName(ix) { return this.pad ? this.padButtonName(ix) : PAD_NAMES[ix] ?? `Button ${ix + 1}`; }

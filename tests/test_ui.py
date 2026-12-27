@@ -842,6 +842,40 @@ def help_box(p):
     p.is_state('Playing paused')    # held since under the box
     p.tab.evaluate('pad.buttons[9].pressed = false')
     p.wait()
+    # what is held when the box closes presses nothing, on the gamepad or with a mouse dragged out of it
+    p.press('?')
+    p.tab.evaluate('pad.buttons[4].pressed = pad.buttons[13].pressed = true')
+    p.wait()
+    p.press('Escape')
+    p.wait()
+    p.expect('[input.isFiring(), input.isConfirming(), controller.menu.hot, input.pad !== null].join()', 'false,false,1,true')
+    p.tab.evaluate('pad.buttons[4].pressed = pad.buttons[13].pressed = false')
+    p.wait()
+    p.is_state('Playing paused')
+    p.press('?')
+    p.tab.locator('#help h2').hover()
+    p.tab.mouse.down()
+    p.tab.keyboard.press('Escape')
+    p.wait()
+    p.tab.mouse.move(*p.at(400, 162))
+    p.wait()
+    p.tab.mouse.up()
+    p.wait()
+    p.is_state('Playing paused')
+    button.hover()
+    p.tab.mouse.down()
+    p.tab.mouse.move(*p.at(400, 162))
+    p.wait()
+    p.tab.mouse.up()
+    p.wait()
+    p.is_state('Playing paused')
+    # ? held down does not close what it opened
+    p.tab.keyboard.down('?')
+    p.tab.keyboard.down('?')
+    p.wait()
+    p.tab.keyboard.up('?')
+    is_help(p, True)
+    p.press('Escape')
 
     # the controls as they are set; a control that is set to ? goes first
     p.ask('{ controller.core.settings.kbdFire = "KeyJ"; }')
@@ -865,6 +899,12 @@ def help_box(p):
     p.tab.keyboard.type('a?b')
     is_help(p, False)
     assert p.tab.locator('#name input').input_value() == 'a?b'
+    button.click()
+    is_help(p, True)
+    p.tab.keyboard.press('Escape')
+    is_help(p, False)
+    p.tab.keyboard.type('c')    # the field has the focus again
+    assert p.tab.locator('#name input').input_value() == 'a?bc'
 
 
 def help_touch(p):
@@ -899,6 +939,14 @@ def help_touch(p):
     p.is_state('Playing paused')
     p.tap(400, 162)
     p.is_state('Playing')
+    # a second finger on it while one steers, which gives no click; Chrome's protocol cannot lift one finger of two
+    p.wait()
+    box = button.bounding_box()
+    p.tab.evaluate("""([clientX, clientY]) => document.getElementById('help-button').dispatchEvent(new PointerEvent(
+        'pointerup', { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX, clientY, bubbles: true }))""",
+        [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+    is_help(p, True)
+    p.is_state('Playing paused')
 
 
 def help_covering(p):
