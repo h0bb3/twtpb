@@ -1,12 +1,12 @@
 // Keeps the whole game in the browser, so that it can be installed and played without a network.
 // The lists are written by tools/update_sw.py: run it after every change in docs/.
 // <files>
-const SHELL = { version: 'adfb0d097a28abb6', files: {
+const SHELL = { version: 'a5948babafbddace', files: {
 	'icon-192.png': '7d2bfbeb3b6bc58b',
 	'icon-512.png': '3d7da0f841fb0bcc',
 	'icon.png': '6b6178dd5a65db75',
-	'index.html': '2dc819b775276d93',
-	'js/main.js': '79d1c0b40977f0f9',
+	'index.html': '85756dbe404ae188',
+	'js/main.js': '5ea3c2b1b0b3464d',
 	'js/model/bosses.js': 'f4a3ea7fb7583e42',
 	'js/model/common.js': '74d9451fd2e9864c',
 	'js/model/enemy.js': '242230c00f8d334f',
@@ -18,10 +18,10 @@ const SHELL = { version: 'adfb0d097a28abb6', files: {
 	'js/view/audio.js': '93539c9885293486',
 	'js/view/corner.js': 'e29f30c9bc4b2413',
 	'js/view/files.js': '5c6488b345dfd5ca',
-	'js/view/gamecontroller.js': 'd2b0638fc0303d4f',
+	'js/view/gamecontroller.js': 'e611a0b2c728fe5e',
 	'js/view/gameview.js': '405b3fcb082988f2',
 	'js/view/gfx.js': '825d94fa2fc5ba03',
-	'js/view/help.js': '6462d107cc745a40',
+	'js/view/help.js': '89d0d3bd047c6283',
 	'js/view/input.js': 'b9605ef059b04713',
 	'js/view/menu.js': '5708b0c4fab9c656',
 	'js/view/savebox.js': '98c0d77c9d80bf04',

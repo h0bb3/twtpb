@@ -251,10 +251,12 @@ async function main() {
 	const saved = store.load();
 	const settings = { ...DEFAULT_SETTINGS, ...saved.settings }, scores = store.scores(saved.scores);
 
-	let controller = null, gfx = null, splash = null, isSplash = false;
+	let controller = null, gfx = null, splash = null, isSplash = false, hasWebGL = true, pausedShot = null;
+	const dropPausedShot = () => { pausedShot = null; };
 	const showRestoring = () => status.show('Restoring graphics…');
 	canvas.addEventListener('webglcontextlost', e => {
 		e.preventDefault();		// so that it comes back
+		dropPausedShot();
 		help.refreshShot();
 		if (!controller) return;	// still loading, and that is what the status says
 		controller.pause();
@@ -268,6 +270,7 @@ async function main() {
 	const text = new TextLayer(textCanvas);
 	const resize = () => {
 		fit(stage, [canvas, textCanvas]);
+		dropPausedShot();
 		text.isDirty = true;
 	};
 	resize();
@@ -296,37 +299,48 @@ async function main() {
 		help.refresh();
 		return store.save({ unlockedLevels, settings, scores: scores.list });
 	};
+	const snapCanvas = (hidePauseMenu = true) => {
+		const isGamePaused = !isSplash && controller.model.isPaused &&
+			controller.model.getState() === State.Playing && controller.menu.main === Main.None;
+		const out = document.createElement('canvas');
+		out.width = canvas.width;
+		out.height = canvas.height;
+		const ctx = out.getContext('2d');
+		if (!ctx) return null;
+		try {
+			text.startFrame();
+			if (isSplash) splash.frame(0);
+			else controller.drawStill(hidePauseMenu);
+			if (gfx.gl.isContextLost()) return null;
+			ctx.drawImage(canvas, 0, 0);
+			ctx.drawImage(textCanvas, 0, 0);
+			return out;
+		} catch {
+			return null;
+		} finally {
+			if (hidePauseMenu && isGamePaused && !gfx.gl.isContextLost()) {
+				try {
+					text.startFrame();
+					controller.drawStill(false);
+				} catch { /* keep any outer result clean */ }
+			}
+		}
+	};
 	const screenshot = {
 		reason() {
+			if (!hasWebGL) return 'WebGL 2 is needed to play.';
 			if (!controller) return 'Wait until the game has loaded.';
 			if (!gfx || gfx.gl.isContextLost()) return 'Restoring graphics…';
-			if (canvas.width <= 0 || canvas.height <= 0) return 'The picture has no size.';
 			return null;
 		},
 		capture() {
 			if (this.reason()) return Promise.resolve(null);
 			const isGamePaused = !isSplash && controller.model.isPaused &&
 				controller.model.getState() === State.Playing && controller.menu.main === Main.None;
-			const out = document.createElement('canvas');
-			out.width = canvas.width;
-			out.height = canvas.height;
-			const ctx = out.getContext('2d');
-			if (!ctx) return Promise.resolve(null);
-			try {
-				text.startFrame();
-				if (isSplash) splash.frame(0);
-				else controller.drawStill(true);
-				if (gfx.gl.isContextLost()) return Promise.resolve(null);
-				ctx.drawImage(canvas, 0, 0);
-				ctx.drawImage(textCanvas, 0, 0);
-			} catch {
-				return Promise.resolve(null);
-			} finally {
-				if (isGamePaused && !gfx.gl.isContextLost()) {
-					text.startFrame();
-					controller.drawStill(false);
-				}
-			}
+			const out = isGamePaused && pausedShot && pausedShot.width === canvas.width && pausedShot.height === canvas.height
+				? pausedShot
+				: snapCanvas(true);
+			if (!out) return Promise.resolve(null);
 			return new Promise(resolve => {
 				try {
 					out.toBlob(blob => resolve(blob), 'image/png');
@@ -355,7 +369,9 @@ async function main() {
 			assets = await loadAssets(gfx, audio, files, part => status.show(`${Math.round(part * 100)} %`));
 		} catch (error) {
 			console.warn(error);
+			if (!gfx) { hasWebGL = false; help.refreshShot(); }
 			await status.askRetry(gfx ? 'The game could not be loaded.' : 'WebGL 2 is needed to play.');
+			if (!gfx) { hasWebGL = true; help.refreshShot(); }
 			input.spendAll();		// the click was for the button, and must not skip the splash
 			status.show('0 %');
 		}
@@ -373,7 +389,15 @@ async function main() {
 		gameView, text, input, audio, settings, scores, fullscreen, strings: assets.strings,
 		nameField: new NameField($('name')),
 		saveSettings: () => store.save({ settings }),
+		onPauseChange(isPaused) {
+			if (isPaused && !isSplash && controller && gfx && !gfx.gl.isContextLost()) {
+				pausedShot = snapCanvas(true);
+			} else {
+				dropPausedShot();
+			}
+		},
 		quit() {
+			dropPausedShot();
 			splash.start();
 			isSplash = true;
 		},
@@ -417,6 +441,7 @@ async function main() {
 			return;
 		}
 		controller.frame(dt);
+		if (pausedShot && (!model.isPaused || model.getState() !== State.Playing)) dropPausedShot();
 		if (model.unlockedLevels !== unlocked) {
 			unlocked = model.unlockedLevels;
 			store.save({ unlockedLevels: unlocked });

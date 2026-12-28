@@ -106,8 +106,14 @@ export class GameController {
 		};
 	}
 
+	setPaused(isPaused) {
+		const wasPaused = this.model.isPaused;
+		this.model.setPause(isPaused);
+		if (this.model.isPaused !== wasPaused) this.core.onPauseChange?.(this.model.isPaused);
+	}
+
 	pause() {
-		if (this.model.getState() === State.Playing) this.model.setPause(true);
+		if (this.model.getState() === State.Playing) this.setPaused(true);
 	}
 
 	/** What was held is let go without a click, also where any press goes on. */
@@ -125,7 +131,7 @@ export class GameController {
 		const { model } = this, state = model.getState();
 		if (state === State.WaitingForName) this.cancelName();
 		else if (state === State.WaitingForNextLevel) model.nextLevel();
-		else if (!this.menu.back()) model.setPause(!model.isPaused);
+		else if (!this.menu.back()) this.setPaused(!model.isPaused);
 	}
 
 	cancelName() {
@@ -161,7 +167,7 @@ export class GameController {
 		if (input.isStartPressed && model.getState() === State.Playing && (!model.isPaused || this.menu.main === Main.None)) {
 			if (model.isPaused) {
 				this.menu.reset();		// as Continue does
-				model.setPause(false);
+				this.setPaused(false);
 			} else {
 				this.pause();
 			}
@@ -321,8 +327,8 @@ export class GameController {
 				this.ability = model.player.ability;
 				this.briefingButton.reset();
 				break;
-			case 'surrender': model.endGame(); menu.reset(); break;
-			case 'continue': model.setPause(false); break;
+			case 'surrender': model.endGame(); menu.reset(); this.core.onPauseChange?.(false); break;
+			case 'continue': this.setPaused(false); break;
 			case 'quit': this.core.quit(); break;
 		}
 	}

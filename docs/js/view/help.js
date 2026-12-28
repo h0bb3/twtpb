@@ -72,7 +72,8 @@ export class Help {
 		button.hidden = false;
 		listenToButton(button, this.input, () => this.show());
 		keepFromGame(dialog, this.input);
-		this.shotButton.addEventListener('click', () => this.saveScreenshot());
+		this.shotButton.addEventListener('keydown', e => { if (e.repeat) e.preventDefault(); });
+		this.shotButton.addEventListener('click', e => { if (e.detail <= 1) this.saveScreenshot(); });
 		dialog.addEventListener('close', () => {
 			this.saveBox.reset();
 			this.saving = null;
@@ -132,6 +133,8 @@ export class Help {
 		let blob = null;
 		try {
 			blob = await this.screenshot.capture();
+		} catch {
+			blob = null;
 		} finally {
 			this.isSaving = false;
 			this.shotButton.removeAttribute('aria-busy');
