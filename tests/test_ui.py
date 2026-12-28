@@ -86,9 +86,7 @@ class Player:
         self.wait()
 
     def press(self, key):
-        self.tab.keyboard.down(key)
-        self.wait(60)
-        self.tab.keyboard.up(key)
+        self.tab.keyboard.press(key)    # at once: held for 0.3 s, which a busy machine can make of it, it repeats
         self.wait()
 
     def ask(self, script):
@@ -2061,6 +2059,9 @@ def hidden(p):
     is_held(0)
     p.wait(300)
     assert p.tab.evaluate('wake.asked') == asked + 1
+    p.tab.evaluate('{ frozen += 9999; }')
+    p.wait()
+    assert p.tab.evaluate('wake.asked') == asked + 1, 'asked again too soon'
     p.press('Escape')
     p.tab.evaluate('wake.isRefused = false')
     p.press('Escape')
@@ -2068,7 +2069,9 @@ def hidden(p):
     # the browser lets go of it by itself: it is asked again, but not at once
     p.tab.evaluate('{ wake.lock.release(); }')
     is_held(0)
-    p.tab.evaluate('{ frozen += 10000; }')
+    p.tab.evaluate('{ frozen += 9999; }')
+    is_held(0)
+    p.tab.evaluate('{ frozen += 1; }')
     is_held(1)
     p.die()
     p.is_state('WaitingForName')
