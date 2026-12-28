@@ -1,11 +1,11 @@
 // Keeps the whole game in the browser, so that it can be installed and played without a network.
 // The lists are written by tools/update_sw.py: run it after every change in docs/.
 // <files>
-const SHELL = { version: '60b9b9362891e8bf', files: {
+const SHELL = { version: '2c35fd383ef49e0e', files: {
 	'icon-192.png': '7d2bfbeb3b6bc58b',
 	'icon-512.png': '3d7da0f841fb0bcc',
 	'icon.png': '6b6178dd5a65db75',
-	'index.html': '37d145de6b532656',
+	'index.html': 'd71d7996bfc3f054',
 	'js/main.js': '3bacb981be72a79d',
 	'js/model/bosses.js': 'f4a3ea7fb7583e42',
 	'js/model/common.js': '74d9451fd2e9864c',
@@ -120,8 +120,15 @@ async function isOurs(name, response) {
 	return hash.startsWith(GROUPS[groupOf(name)].files[name]);
 }
 
+const jobs = new Map();
+
 /** Keeps a file, but only as it is in the release of this sw.js: something else would stay until the next one. */
-async function keep(name) {
+function keep(name) {
+	if (!jobs.has(name)) jobs.set(name, fetchToKeep(name).finally(() => jobs.delete(name)));
+	return jobs.get(name);
+}
+
+async function fetchToKeep(name) {
 	if (await find(name)) return;
 	const response = await ask(urlOf(name));
 	if (!response.ok) throw new Error(`${name}: ${response.status}`);

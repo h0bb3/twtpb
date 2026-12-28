@@ -247,8 +247,19 @@ def new_with_all(tab, base):
     tab.reload()
     is_release(tab, 6)
     assert tab.evaluate('globalThis.more') == 1 and ask(tab, 'controller.core.strings.isNew'), 'the old assets'
-    entry = "performance.getEntriesByType('resource').find(entry => entry.name.endsWith('more.js')).workerStart"
-    assert tab.evaluate(entry) > 0, 'past sw.js'
+    # the new one stalls: Try again comes, and comes again
+    Handler.halted.add('more.js')
+    try:
+        tab.goto(base, wait_until='commit')
+        button = tab.locator('#retry')
+        button.wait_for(timeout=45000)
+        button.click()
+        button.wait_for(state='hidden')
+        button.wait_for(timeout=45000)
+    finally:
+        Handler.halted.clear()
+    button.click()
+    is_release(tab, 6)
 
 
 def two_tabs(tab, base):

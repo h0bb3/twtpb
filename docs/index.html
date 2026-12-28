@@ -142,7 +142,7 @@
 		const read = async (url, seen) => {
 			if (seen.has(url)) return;
 			seen.add(url);
-			const response = await fetch(url, { cache: 'reload' });
+			const response = await fetch(url, { cache: 'reload', signal: AbortSignal.timeout?.(30000) });	// or the button never comes back
 			if (!response.ok) throw new Error(`${url}: ${response.status}`);
 			const imports = (await response.text()).matchAll(/\bfrom '(\.[^']+)'/g);
 			await Promise.all(Array.from(imports, ([, name]) => read(new URL(name, url).href, seen)));
