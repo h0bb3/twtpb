@@ -117,15 +117,15 @@ Two things live here:
 - A music track that did not come is read again when the browser is `online`, or once each time it is to be heard. The two level
   tracks may therefore come at different times: the late one starts at the place where the other is (`since` in `audio.js`).
 
-- **`sw.js` never mixes releases.** When the page is opened it asks the server for the page and for `sw.js`, whose versions tell
-  what is the same there as here. Scripts then come from the network first, and from what is kept only if that is the same
-  release (or, when the network did not answer in 4 s, all of them from what is kept). Of a new release nothing comes from here: if a
-  script does not come, there is Try again. `assets/` come from what is kept unless they are other on the server.
+- **`sw.js` never gives a page scripts of two releases.** Scripts come from the network first, and each is compared with the hash of
+  the one kept here. The first that does not come (or not in 4 s) makes all the others come from what is kept; the first that is
+  another makes all come from the network, and then one that does not come gives Try again. `assets/` come from what is kept,
+  unless the server's `sw.js` says that they are other there.
 - A file is kept only if its hash is that in `sw.js`: GitHub's servers may give old and new files for a while after a push.
-- A new worker waits until a page has started the game (`keepOffline`, last in `main()`), so a release that does not start never
-  replaces the one that is kept, and no page changes worker among its scripts.
+- A new worker takes over when a page has started the game (`keepOffline`, last in `main()`) and there is no other page, or else
+  when all are closed, as browsers do. A release that does not start may thus replace the good one that is kept.
 - Music is not a part of the installation. The page tells which tracks it could play, and those are kept: Ogg, or AAC in older
-  Safari, also when they came late.
+  Safari, also when they came late. It tells the new worker too, when one takes over.
 - Requests with `cache: 'reload'` (Try again) pass `sw.js` by. h0bb3.github.io has other games: only caches that begin with
   `twtpb-` are ours.
 - Chrome's memory cache gives a page its scripts without asking the worker for as long as `max-age` says (10 minutes on Pages), so

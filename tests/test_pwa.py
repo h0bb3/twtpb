@@ -49,9 +49,9 @@ def forget(tab, name):
     tab.context.new_cdp_session(tab).send('Network.clearBrowserCache')
 
 
-def publish(**changed):
-    """A release with other files: publish(store=b'...') for js/store.js."""
-    new = {DOCS / 'js' / f'{name}.js': data for name, data in changed.items()}
+def publish(changed):
+    """A release with other files: publish({'js/store.js': b'...'})."""
+    new = {DOCS / name: data for name, data in changed.items()}
     Handler.replaced.update({file.name: data for file, data in new.items()})
     read = Path.read_bytes
     Path.read_bytes = lambda file: new[file] if file in new else read(file)
@@ -159,7 +159,7 @@ def release(tab, base):
     is_release(tab, None)       # the new script is not kept among old ones
     tab.context.set_offline(False)
 
-    publish(store=new_store(2))
+    publish({'js/store.js': new_store(2)})
     Handler.asked.clear()
     tab.goto(base)
     is_release(tab, 2)
@@ -176,14 +176,14 @@ def broken_release(tab, base):
     """A new release of which a file does not come, or that does not start: never mixed with the old, which stays for offline."""
     visit(tab)
     old = kept(tab)
-    publish(store=new_store(3))
+    publish({'js/store.js': new_store(3)})
     Handler.missing.add('store.js')
     tab.reload()
     button = tab.locator('#retry')
     button.wait_for()
     tab.wait_for_timeout(1000)
     assert 'twtpb' not in tab.evaluate('Object.keys(globalThis)'), 'two releases at once'
-    publish(store=b'export const nothing = 0;')
+    publish({'js/store.js': b'export const nothing = 0;'})
     Handler.missing.clear()
     tab.reload()
     button.wait_for()
@@ -192,11 +192,64 @@ def broken_release(tab, base):
     go_offline(tab)
     tab.reload()
     is_release(tab, None)
+    # the worker of the old release is still told of in sw.js, but one script is new and the next does not come
+    old_sw = (DOCS / 'sw.js').read_bytes()
+    tab.context.set_offline(False)
+    Handler.replaced.clear()
+    Handler.replaced.update({'main.js': (DOCS / 'js/main.js').read_bytes() + b'// new', 'sw.js': old_sw})
+    Handler.missing.add('store.js')
+    tab.reload()
+    button.wait_for()
+    Handler.missing.clear()
+    Handler.replaced.clear()
     # mended
     tab.context.set_offline(False)
-    publish(store=new_store(4))
+    publish({'js/store.js': new_store(4)})
     tab.reload()
     is_release(tab, 4)
+    taken_over(tab, old)
+
+
+def new_assets(tab, base):
+    """Assets and music that are other are seen at once, also when a script does not come, and the new music is kept."""
+    visit(tab)
+    old = kept(tab)
+    levels = (DOCS / 'assets/levels.json').read_bytes()
+    publish({'assets/levels.json': levels + b' ' * 1000, 'assets/music/Menu.ogg': (DOCS / 'assets/music/LevelAA.ogg').read_bytes()})
+    Handler.missing.add('store.js')
+    Handler.asked.clear()
+    tab.reload()
+    wait_for_game(tab)
+    assert Handler.asked['levels.json'] >= 1 and Handler.asked['sprites.json'] >= 1, Handler.asked
+    seconds = 'audio.tracks.Menu.buffer.duration - audio.tracks.LevelAA.buffer.duration'
+    tab.wait_for_function('twtpb.audio.tracks.LevelAA')
+    assert abs(ask(tab, seconds)) < 0.01, 'the old music'
+    Handler.missing.clear()     # now the new release can be kept
+    tab.reload()
+    wait_for_game(tab)
+    until(tab, lambda: not {name for name in old if 'shell' not in name} & set(kept(tab)) and len(music(tab)) == len(MUSIC))
+    go_offline(tab)
+    tab.reload()
+    play(tab, 'new_assets')
+    assert abs(ask(tab, seconds)) < 0.01
+
+
+def two_tabs(tab, base):
+    """A new worker does not take over while there is another page."""
+    visit(tab)
+    old = kept(tab)
+    other = tab.context.new_page()
+    other.goto(base)
+    wait_for_game(other)
+    publish({'js/store.js': new_store(5)})
+    tab.reload()
+    is_release(tab, 5)
+    until(tab, lambda: tab.evaluate('navigator.serviceWorker.getRegistration().then(r => Boolean(r.waiting))'))
+    tab.wait_for_timeout(1000)
+    assert kept(tab).keys() >= old.keys(), 'taken over'
+    other.close()
+    tab.reload()
+    is_release(tab, 5)
     taken_over(tab, old)
 
 
@@ -251,6 +304,10 @@ def try_again(tab, base):
     for name in ('assets/levels.json', 'js/store.js'):
         assert tab.evaluate(read, [name, 'reload']) > 100
         assert Handler.asked[Path(name).name] == 1, f'{name} did not come from the network'
+    Handler.missing.add('store.js')
+    assert tab.evaluate("fetch('js/store.js', { cache: 'reload' }).then(response => response.status)") == 404, 'what is kept'
+    assert tab.evaluate(read, ['js/store.js', 'default']) > 100, 'not what is kept'
+    Handler.missing.clear()
     assert tab.evaluate(read, ['assets/levels.json', 'default']) > 100 and Handler.asked['levels.json'] == 1, 'not kept'
 
     button = tab.locator('#retry')
@@ -305,7 +362,7 @@ BEFORE = {
     'aac': no_ogg,
     'refused': refuse,
 }
-TESTS = [manifest, offline, release, broken_release, mixed, without_music, aac, try_again, slow, refused]
+TESTS = [manifest, offline, release, broken_release, new_assets, two_tabs, mixed, without_music, aac, try_again, slow, refused]
 
 if __name__ == '__main__':
     failed = False
@@ -321,7 +378,7 @@ if __name__ == '__main__':
                 test(tab, tab.url)
             except Exception as error:
                 problems.append(f'{type(error).__name__}, line {error.__traceback__.tb_next.tb_lineno}: {error}')
-        if name in ('broken_release', 'mixed', 'without_music', 'aac', 'try_again'):     # Chrome's own line about a file that did not come
+        if name in ('broken_release', 'new_assets', 'mixed', 'without_music', 'aac', 'try_again'):     # Chrome's own line about a file that did not come
             problems = [s for s in problems if not s.startswith('Failed to load resource')]
         if name == 'broken_release':
             problems = [s for s in problems if 'does not provide an export' not in s]

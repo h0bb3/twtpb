@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / 'docs'
-SKIPPED = {'sw.js', '.nojekyll'}
+KINDS = {'.html', '.js', '.json', '.m4a', '.ogg', '.png', '.wav', '.webmanifest'}     # not what an editor or a Mac leaves there
 
 
 def digest(data):
@@ -27,7 +27,7 @@ def updated():
     text = ''
     for group in ('SHELL', 'ASSETS', 'MUSIC'):
         files = ''.join(f"\t'{name}': '{digest((DOCS / name).read_bytes())}',\n"
-                        for name in names if name not in SKIPPED and group_of(name) == group)
+                        for name in names if name != 'sw.js' and Path(name).suffix in KINDS and group_of(name) == group)
         text += f"const {group} = {{ version: '{digest(files.encode())}', files: {{\n{files}}} }};\n"
     old = (DOCS / 'sw.js').read_bytes().decode()
     return re.sub(r'(// <files>\n).*?(// </files>)', lambda m: m[1] + text + m[2], old, flags=re.S)

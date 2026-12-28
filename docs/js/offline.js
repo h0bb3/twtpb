@@ -1,6 +1,6 @@
 // Makes sw.js keep the game for when there is no network. A browser that does not want it plays as before.
 
-/** When the game has started: a worker of a new release may take over now, for this page has all its scripts. */
+/** To be called when the game has started: a worker of a new release may take over now, for this page has all its scripts. */
 export async function keepOffline() {
 	try {
 		if (!isSecureContext || !('serviceWorker' in navigator)) return;
@@ -10,13 +10,22 @@ export async function keepOffline() {
 		registration.addEventListener('updatefound', () => watch(registration.installing));
 		watch(registration.installing);
 		letIn();
+		navigator.serviceWorker.addEventListener('controllerchange', tellTracks);	// the old worker's music may be gone
 		registration.active?.postMessage('repair');
 	} catch { /* private window, or not allowed */ }
 }
 
-/** The music that was read, in the format that this browser can play. */
-export async function keepMusic(file) {
+const tracks = new Set();
+
+async function tellTracks() {
 	try {
-		(await navigator.serviceWorker.ready).active.postMessage({ keep: `assets/music/${file}` });
+		const { active } = await navigator.serviceWorker.ready;
+		for (const file of tracks) active.postMessage({ keep: `assets/music/${file}` });
 	} catch { /* as above */ }
+}
+
+/** The music that was read, in the format that this browser can play. */
+export function keepMusic(file) {
+	tracks.add(file);
+	tellTracks();
 }

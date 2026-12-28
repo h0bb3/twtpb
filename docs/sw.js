@@ -1,7 +1,7 @@
 // Keeps the whole game in the browser, so that it can be installed and played without a network.
 // The lists are written by tools/update_sw.py: run it after every change in docs/.
 // <files>
-const SHELL = { version: 'aa0107109ce5ff6e', files: {
+const SHELL = { version: '97e81937c9922d5d', files: {
 	'icon-192.png': '7d2bfbeb3b6bc58b',
 	'icon-512.png': '3d7da0f841fb0bcc',
 	'icon.png': '6b6178dd5a65db75',
@@ -13,7 +13,7 @@ const SHELL = { version: 'aa0107109ce5ff6e', files: {
 	'js/model/formation.js': '8e738fb112db1949',
 	'js/model/model.js': '9b1419e52421a6ef',
 	'js/model/player.js': 'ae032a538885f689',
-	'js/offline.js': '40184ccd033bf730',
+	'js/offline.js': 'b6ce1e596a36f6d5',
 	'js/store.js': 'c9d7ee83941b4b25',
 	'js/view/audio.js': '93539c9885293486',
 	'js/view/corner.js': 'e29f30c9bc4b2413',
@@ -88,6 +88,7 @@ const MUSIC = { version: 'df5f9f0392b7f04f', files: {
 
 const PREFIX = 'twtpb-';	// h0bb3.github.io has other pages with caches of their own
 const PATIENCE = 4000;		// ms for a network that does not answer, when the same is kept here
+const LONG = 30000;			// and for a script when it is not: then there is Try again
 const GROUPS = { shell: SHELL, assets: ASSETS, music: MUSIC };
 const VERSIONS = Object.values(GROUPS).map(group => group.version);
 const cacheName = group => `${PREFIX}${group}-${GROUPS[group].version}`;
@@ -99,8 +100,8 @@ const find = name => caches.match(urlOf(name), { cacheName: cacheName(groupOf(na
 const ask = (url, options) => fetch(url, { cache: 'no-cache', ...options });
 
 /** The same, but null if the whole of it has not come in time. */
-async function askInTime(url, options) {
-	const abort = new AbortController(), timer = setTimeout(() => abort.abort(), PATIENCE);
+async function askInTime(url, patience, options) {
+	const abort = new AbortController(), timer = setTimeout(() => abort.abort(), patience);
 	try {
 		const response = await ask(url, { signal: abort.signal, ...options });
 		if (response.type !== 'opaqueredirect') await response.clone().arrayBuffer();
@@ -112,15 +113,20 @@ async function askInTime(url, options) {
 	}
 }
 
+/** As in the release of this sw.js? */
+async function isOurs(name, response) {
+	const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+	const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+	return hash.startsWith(GROUPS[groupOf(name)].files[name]);
+}
+
 /** Keeps a file, but only as it is in the release of this sw.js: something else would stay until the next one. */
 async function keep(name) {
 	if (await find(name)) return;
-	const group = groupOf(name), response = await ask(urlOf(name));
+	const response = await ask(urlOf(name));
 	if (!response.ok) throw new Error(`${name}: ${response.status}`);
-	const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
-	const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-	if (!hash.startsWith(GROUPS[group].files[name])) throw new Error(`${name} is of another release`);
-	await (await caches.open(cacheName(group))).put(urlOf(name), response);
+	if (!await isOurs(name, response)) throw new Error(`${name} is of another release`);
+	await (await caches.open(cacheName(groupOf(name)))).put(urlOf(name), response);
 }
 
 /** All that the game cannot start without. Fails only when nothing more is on its way. */
@@ -147,31 +153,55 @@ addEventListener('activate', event => event.waitUntil((async () => {
 	await Promise.all(old.map(name => caches.delete(name)));
 })()));
 
+/** Not while there is another page, which may be among its scripts. Without it, the browser does it when all are closed. */
+async function takeOver() {
+	const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+	if (windows.filter(({ url }) => url.startsWith(registration.scope)).length <= 1) await skipWaiting();
+}
+
 // From js/offline.js, when the game has started.
 addEventListener('message', event => {
 	const { data } = event;
-	if (data === 'take over') event.waitUntil(skipWaiting());
+	if (data === 'take over') event.waitUntil(takeOver());
 	else if (data === 'repair') event.waitUntil(keepAll().catch(() => {}));
 	else if (groupOf(data?.keep) === 'music') event.waitUntil(keep(data.keep).catch(() => {}));
 });
 
-// Where each page gets its files, so that it never has scripts of two releases. isKept: all from here. Else current is
-// the groups that are the same on the server as here.
+// Where each page gets its files, so that it never has scripts of two releases. By the id of the page:
+// source: of its scripts, '' as long as the network gives the same as what is kept here. The first that does not come makes
+//   it 'kept', and the first that is another makes it 'network'; then all the others come from there.
+// current: the groups of files that are the same on the server as here.
 const pages = new Map();
-const pageOf = id => pages.get(id) ?? { isKept: false, current: Object.keys(GROUPS) };
+
+async function look() {
+	const script = await askInTime(urlOf('sw.js'), PATIENCE), page = { source: '', current: Object.keys(GROUPS) };
+	if (!script?.ok) return page;
+	const versions = Array.from((await script.text()).matchAll(/ version: '(\w+)'/g), ([, version]) => version);
+	page.current = page.current.filter((_, i) => versions[i] === VERSIONS[i]);
+	if (!page.current.includes('shell')) page.source = 'network';
+	return page;
+}
+
+/** A promise. Older Safari does not tell which page it opens, and a worker that was stopped has forgotten: look again. */
+function pageOf(id) {
+	if (!id) return look();
+	if (!pages.has(id)) pages.set(id, look());
+	return pages.get(id);
+}
 
 /** The page: from the network if it answers, so that a release is seen at once. */
 async function openPage({ request, resultingClientId }) {
-	const kept = await find('index.html');
+	const looking = pageOf(resultingClientId), kept = await find('index.html');
 	if (!kept) return fetch(request);
-	const [response, script] = await Promise.all([askInTime(request.url, { redirect: 'manual' }), askInTime(urlOf('sw.js'))]);
+	const response = await askInTime(request.url, PATIENCE, { redirect: 'manual' });
 	if (response?.type === 'opaqueredirect') return response;
-	if (!response?.ok || !script) {
-		pages.set(resultingClientId, { isKept: true, current: Object.keys(GROUPS) });
+	const page = await looking;
+	if (!response?.ok) {
+		page.source = 'kept';
+		page.current = Object.keys(GROUPS);
 		return kept;
 	}
-	const versions = script.ok ? Array.from((await script.text()).matchAll(/ version: '(\w+)'/g), ([, version]) => version) : [];
-	pages.set(resultingClientId, { isKept: false, current: Object.keys(GROUPS).filter((_, i) => versions[i] === VERSIONS[i]) });
+	if (!await isOurs('index.html', response)) page.source = 'network';
 	return response;
 }
 
@@ -180,18 +210,19 @@ const unremembered = ({ body, status, headers }) =>
 	new Response(body, { status, headers: { 'Content-Type': headers.get('Content-Type') ?? '', 'Cache-Control': 'no-cache' } });
 
 async function openScript({ request, clientId }, name) {
-	const page = pageOf(clientId), kept = await find(name);
-	if (page.isKept && kept) return kept;
-	if (!page.current.includes('shell') || !kept) return ask(request.url);	// what is here is of another release
-	const response = await askInTime(request.url);
-	if (response?.ok) return response;
-	page.isKept = true;		// the same release: no need to wait for each of the others
-	return kept;
+	const page = await pageOf(clientId), kept = await find(name);
+	if (page.source === 'kept' && kept) return unremembered(kept);
+	const response = await askInTime(request.url, page.source === '' && kept ? PATIENCE : LONG);
+	const isSame = Boolean(response?.ok) && await isOurs(name, response);
+	// (another script may have decided it meanwhile)
+	if (!isSame && page.source === '') page.source = response?.ok || !kept ? 'network' : 'kept';
+	if (page.source === 'kept' && kept) return unremembered(kept);
+	return response ? unremembered(response) : Response.error();
 }
 
 async function openAsset({ request, clientId }, name) {
-	const page = pageOf(clientId), isCurrent = page.isKept || page.current.includes(groupOf(name));
-	return isCurrent ? await find(name) ?? fetch(request) : ask(request.url);
+	const page = await pageOf(clientId);
+	return page.current.includes(groupOf(name)) ? await find(name) ?? fetch(request) : ask(request.url);
 }
 
 addEventListener('fetch', event => {
@@ -201,6 +232,6 @@ addEventListener('fetch', event => {
 	const name = url.slice(registration.scope.length) || 'index.html';
 	if (isPage ? name !== 'index.html' : !groupOf(name)) return;
 	if (isPage) event.respondWith(openPage(event));
-	else if (groupOf(name) === 'shell') event.respondWith(openScript(event, name).then(unremembered));
+	else if (groupOf(name) === 'shell') event.respondWith(openScript(event, name));
 	else event.respondWith(openAsset(event, name));
 });
