@@ -104,10 +104,10 @@ export class Menu {
 	}
 
 	/** Returns 'start', 'continue', 'surrender', 'quit' or null. */
-	update(dt, model) {
+	update(dt, model, isStill = false) {
 		this.time += dt;
 		if (this.main === Main.Credits) {
-			this.scrollCredits(dt);
+			this.scrollCredits(dt, isStill);
 			return null;
 		}
 		this.gameView.staticBackground(this.time);
@@ -464,8 +464,9 @@ export class Menu {
 
 	// ---- credits ----
 
-	scrollCredits(dt) {
+	scrollCredits(dt, isStill = false) {
 		this.drawCredits(this.creditsY, this.time);
+		if (isStill) return;
 		this.creditsY -= dt * 20;
 		if (this.creditsY < -600) this.creditsY = 610;
 		const isPressed = this.input.isDown('Mouse0') || this.input.isDown('Enter') || this.input.isDown('Space') || this.input.padButton >= 0;

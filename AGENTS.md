@@ -101,9 +101,10 @@ Two things live here:
   open gate from 0, so at most `MAX_LEVELS - 1`, and the line for the player says one more. Loading works also before the
   game is there, so it changes `saved`, `settings` and the list of scores in place, and the model when there is one. Raise
   `VERSION` only when old saves cannot be read any more; a new setting needs just a default and a line in `cleanSetting`.
-- The box's **Close** has `autofocus`, so that Enter and Space close it and do not open Progress & scores. `?` in its text field is a letter.
+- The box's **Close** has `autofocus`, so that Enter and Space close it and do not open Progress & scores or take a screenshot. `?` in its text field is a letter.
   Scores that are loaded while the name is asked for may leave no place for the new one. The game is then in `GameOver`, which has the
   mouse, so `lockPointer` does nothing under the box.
+- **Save screenshot (PNG)** in the help box (`#shot` in `index.html`, `help.js`, `main.js`) redraws synchronously without advancing time or reading input (`controller.drawStill` / `splash.frame(0)`) and composites `#game` (WebGL) and `#text` (2D) onto an offscreen canvas before `toBlob('image/png')`. When paused in `State.Playing` at the root pause menu (`menu.main === Main.None`), it draws the gameplay HUD instead of the pause overlay (without the touch `❚❚` icon) so clean gameplay can be captured also on screens where `?` is hidden during play, then immediately restores the pause overlay behind `#help`. Because `controller.time` keeps running while paused, entering pause in `State.Playing` snapshots that clean gameplay frame immediately (`pausedShot` in `main.js`) so explosions, debris, missile trails and hit flashes are preserved; the snapshot is dropped on unpause or context loss. While loading, without WebGL 2, or while the WebGL context is lost, the button is disabled.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 
@@ -154,6 +155,7 @@ Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them be
 
     python tests/test_model.py              # plays the rules through all levels, two loops (a minute)
     python tests/test_ui.py [folder]        # mouse, keyboard, touch and gamepad, from the menu to the highscores
+    python tests/test_screenshot.py [folder]# saving 4:3 PNG screenshots from the help box on desktop and mobile
     python tests/test_pwa.py [folder]       # installing, offline, a new release, and a network that is slow or broken
     python tests/test_flicker.py [args]     # one moment drawn 150 times; args go to Chrome
     python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
