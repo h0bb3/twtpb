@@ -45,8 +45,16 @@ class Player:
 
     def wait(self, ms=150):
         """That long for the browser, and also for the game (CLOCK)."""
-        self.tab.wait_for_timeout(ms)
-        self.tab.evaluate('count => waitFrames(count)', math.ceil(ms * 0.06) + 1)
+        self.tab.evaluate('([ms, count]) => Promise.all([new Promise(resolve => setTimeout(resolve, ms)), waitFrames(count)])',
+                          [ms, math.ceil(ms * 0.06) + 1])
+
+    def speed(self):
+        """Of the ship to the right, in pixels a second of the game's own time, while something is held that steers it."""
+        self.wait(60)
+        return self.tab.evaluate("""async () => {
+            const { model } = twtpb, x = model.player.pos.x, start = model.levelTime;
+            await waitFrames(12);
+            return (model.player.pos.x - x) / (model.levelTime - start); }""")
 
     def until(self, is_true, what):
         """For what the browser does in its own time."""
@@ -485,13 +493,10 @@ def keyboard(p):
     p.is_state('WaitingForNextLevel')
     p.press('Space'); p.press('Space'); p.press('Space')
     p.is_state('Playing')
-    before, start = p.ask('[model.player.pos.x, model.levelTime]')
     p.tab.keyboard.down('j')
-    p.wait(250)
-    after, end = p.ask('[model.player.pos.x, model.levelTime]')
+    speed = p.speed()
     p.tab.keyboard.up('j')
-    speed = (after - before) / (end - start)
-    assert after < before - 40 and -650 < speed < -150, f'the key moved the ship {after - before}, {speed} a second'
+    assert -340 < speed < -300, f'the key moved the ship {speed} a second'
     # the next level's briefing, with the new ability
     p.ask('{ model.player.score = 100; }')
 
@@ -578,14 +583,12 @@ def shortcuts(p):
     # the ability, the ship and the guns at the same time
     p.ask('{ model.player.pos.x = 600; }')
     p.wait()
-    before = p.ask('model.player.pos.x')
     for key in ('ControlLeft', 'ArrowLeft', 'Space'):
         p.tab.keyboard.down(key)
-    p.wait(400)
+    speed = p.speed()
     p.expect('input.isUsingAbility() && input.isFiring()', True)
     assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
-    moved = p.ask('model.player.pos.x') - before
-    assert -300 < moved < -60, f'the keys moved the ship {moved}'
+    assert -340 < speed < -300, f'the keys moved the ship {speed} a second'
     p.press('Escape')       # pause works while the ability is held
     p.is_state('Playing paused')
     for key in ('Space', 'ArrowLeft', 'ControlLeft'):
@@ -724,8 +727,8 @@ def alt_enter(p):
         p.expect('input.isDown("Enter") || input.key("Enter").isHeld', False)
         p.tab.keyboard.up('Enter')
         p.tab.keyboard.up('AltLeft')
-        p.wait(400)
-        p.expect(is_full, wanted)
+        p.until(lambda: p.ask(is_full) == wanted, f'fullscreen is not {wanted}')
+        p.wait()
 
     toggle(True)                    # during the splash, which it does not skip
     p.expect('controller.menu.time', 0)     # the menu has not had a frame: the splash is still there
@@ -1029,8 +1032,7 @@ def save_box(p):
     save = {'version': 1, 'unlockedLevels': 5, 'extra': 1, 'scores': [{'name': 'Low', 'score': 100}, {'name': '<b>To p!</b>', 'score': 9000, 'x': 1}],
             'settings': {'musicVolume': 0.25, 'soundVolume': 7, 'kbdFire': 'KeyJ', 'kbdUp': 'Escape', 'kbdNext': 'F8', 'kbdPrev': 'Mouse9', 'kbdDown': 'Bogus', 'kbdAbility': 'Mouse2', 'padFire': 'x', 'levelOfDetail': 1.5, 'evil': 1}}
     box.locator('input[type=file]').set_input_files({'name': 'a.json', 'mimeType': 'application/json', 'buffer': json.dumps(save).encode()})
-    p.until(lambda: status.inner_text(), 'the file was not read')
-    assert status.inner_text() == 'Loaded: 6 levels unlocked, 2 scores.', status.inner_text()
+    p.until(lambda: status.inner_text() == 'Loaded: 6 levels unlocked, 2 scores.', 'the file was not read')
     p.shot('loaded')
     settings = {**first['settings'], 'musicVolume': 0.25, 'soundVolume': 1, 'kbdFire': 'KeyJ', 'kbdAbility': 'Mouse2'}
     scores = [{'name': 'bTopb', 'score': 9000}, {'name': 'Low', 'score': 100}]
@@ -1098,30 +1100,35 @@ def save_box(p):
 
     # a file that is slow to read does not come after what was loaded since, nor when the box is closed
     slow = json.dumps({**ok, 'unlockedLevels': 2, 'scores': []}).encode()
-    for after in ('load', 'large', 'close'):
+    for after in ('load', 'large', 'close', 'just closed'):
         # it is being read until finishReading() is called, which tells when the game has got it
         tab.evaluate("""() => { const real = Blob.prototype.text;
             globalThis.isReading = false;
-            Blob.prototype.text = function () {
+            Blob.prototype.text = async function () {
                 Blob.prototype.text = real;
-                globalThis.isReading = true;
-                const reading = new Promise(resolve => { globalThis.release = resolve; }).then(() => real.call(this));
-                globalThis.finishReading = () => { release(); return reading.then(() => {}); };
-                return reading;
+                const text = await real.call(this);
+                return new Promise(resolve => {
+                    globalThis.finishReading = async () => { resolve(text); await new Promise(done => setTimeout(done)); };
+                    globalThis.isReading = true;
+                });
             }; }""")
         box.locator('input[type=file]').set_input_files({'name': 'slow.json', 'mimeType': 'application/json', 'buffer': slow})
         tab.wait_for_function('isReading')
         if after == 'close':
             close()
+        elif after == 'just closed':        # the box is told of it only a little later
+            tab.evaluate("() => { document.getElementById('help').close(); return finishReading(); }")
         elif after == 'large':
             box.locator('input[type=file]').set_input_files({'name': 'large.json', 'mimeType': 'application/json', 'buffer': b' ' * 1000001})
             p.until(lambda: 'too large' in status.inner_text(), 'nothing is said of the large file')
         else:
-            load({**ok, 'unlockedLevels': 9, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]})
+            assert load({**ok, 'unlockedLevels': 7}) == 'Loaded: 8 levels unlocked, 2 scores.'
         tab.evaluate('finishReading()')
         p.wait()
-        p.expect('model.unlockedLevels', 9)
-    open_box()
+        p.expect('model.unlockedLevels', 7)
+        if 'close' in after:
+            open_box()
+    load({**ok, 'unlockedLevels': 9, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]})
 
     # every key that the menu can bind is one that a save can have
     keys = ['MediaPlayPause', 'AudioVolumeDown', 'NumpadParenLeft', 'IntlBackslash', 'LaunchApp1', 'Digit7', 'Mouse4']
@@ -1132,8 +1139,7 @@ def save_box(p):
     # Copy gives the same as Load takes; without the clipboard the text is in the box
     if not is_touch:
         press(box.locator('.save-copy'))
-        p.wait()
-        assert status.inner_text() == 'Copied.', status.inner_text()
+        p.until(lambda: status.inner_text() == 'Copied.', 'nothing was copied')
         copied = tab.evaluate('navigator.clipboard.readText()')
         assert load(ok).startswith('Loaded') and kept() == good
         assert load(copied) == 'Loaded: 10 levels unlocked, 100 scores.' and kept()['scores'][0] == {'name': 'N129', 'score': 130}
@@ -1217,6 +1223,8 @@ def corner(p):
         assert len({(a['x'], a['y']) for a in boxes}) == 3, boxes
 
     def shows(name, wanted):
+        if name == 'full':
+            p.until(lambda: p.ask('Boolean(document.fullscreenElement)') == wanted, f'fullscreen is not {wanted}')
         p.wait()
         assert ids[name].get_attribute('aria-pressed') == str(wanted).lower(), f'{name} is not shown as {wanted} in {p.state()}'
         assert ids[name].locator('.on').is_visible() is wanted and ids[name].locator('.off').is_visible() is not wanted
@@ -1234,7 +1242,6 @@ def corner(p):
         for name in ('mute', 'full'):
             for wanted in (True, False):
                 press(name)
-                p.wait(400 if name == 'full' else 0)
                 shows(name, wanted)
                 nothing_pressed()
                 is_clear()
@@ -1550,12 +1557,10 @@ def pad(p):
     p.is_state('WaitingForNextLevel')
     push(7); push(7); push(7)
     p.is_state('Playing')
-    before = p.ask('model.player.pos.x')
     p.tab.evaluate('pad.axes[0] = -1')
-    p.wait(400)
+    speed = p.speed()
     p.tab.evaluate('pad.axes[0] = 0')
-    moved = p.ask('model.player.pos.x') - before
-    assert -300 < moved < -60, f'the stick moved the ship {moved}'
+    assert -340 < speed < -300, f'the stick moved the ship {speed} a second'
     p.tab.evaluate('pad.buttons[7].pressed = true')     # pause works while firing
     p.wait(300)
     assert p.ask('model.playerBullets.some(b => b.isAlive())'), 'no shots'
