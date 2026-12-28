@@ -13,7 +13,7 @@ export async function keepOffline() {
 		registration.addEventListener('updatefound', () => watch(registration.installing));
 		watch(registration.installing);
 		letIn();
-		registration.active?.postMessage('repair');
+		if (!registration.installing && !registration.waiting) registration.active?.postMessage('repair');	// else it is on its way out
 	} catch { /* private window, or not allowed */ }
 }
 

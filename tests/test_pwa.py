@@ -241,7 +241,7 @@ def new_with_all(tab, base):
     """New scripts, one of them with a new name, and assets that go with them, while sw.js itself does not come."""
     visit(tab)
     strings = json.loads((DOCS / 'assets/strings.json').read_bytes())
-    Handler.replaced.update({'store.js': b"import './more.js';\n" + new_store(6), 'more.js': b'globalThis.more = 1;',
+    Handler.replaced.update({'store.js': b"import {} from './more.js';\n" + new_store(6), 'more.js': b'globalThis.more = 1;',
                              'strings.json': json.dumps({**strings, 'isNew': True}).encode()})
     Handler.missing.add('sw.js')
     tab.reload()
