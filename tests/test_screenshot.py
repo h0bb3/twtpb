@@ -306,9 +306,21 @@ def test_desktop():
         assert eb[:, :, 1].mean() > 150 and eb[:, :, 1].mean() > eb[:, :, 0].mean() + 30, \
             f'energy bar missing in gameplay screenshot (RGB mean {eb.mean(axis=(0, 1))})'
 
-        # 5. Drop pausedShot via resize while paused, then verify live capture synchronously restores #text pause menu
-        tab.evaluate("dispatchEvent(new Event('resize'))")
+        # 5. WebGL context lost drops pausedShot and disables button cleanly; restoring re-enables it
+        tab.evaluate("""() => {
+            globalThis._loseExt = twtpb.gameView.gfx.gl.getExtension('WEBGL_lose_context');
+            _loseExt.loseContext();
+        }""")
+        tab.wait_for_function("twtpb.gameView.gfx.gl.isContextLost()", timeout=5000)
+        tab.wait_for_function("document.querySelector('#help .shot-save').disabled", timeout=5000)
+        assert 'restoring' in tab.locator('#help .shot-status').inner_text().lower()
+        tab.evaluate("_loseExt.restoreContext()")
+        tab.wait_for_function("!twtpb.gameView.gfx.gl.isContextLost()", timeout=10000)
+        tab.wait_for_function("!document.querySelector('#help .shot-save').disabled", timeout=10000)
+        assert tab.locator('#help .shot-status').inner_text() == ''
         wait_frames(tab, 4)
+
+        # 6. With pausedShot dropped (after context loss/restore), live capture synchronously restores #text pause menu
         restored_sync = tab.evaluate("""() => {
             const c = document.getElementById('text'), ctx = c.getContext('2d');
             const before = new Uint8ClampedArray(ctx.getImageData(0, 0, c.width, c.height).data);
@@ -327,10 +339,10 @@ def test_desktop():
         assert restored_sync['beforeNonZero'] > 500 and restored_sync['afterNonZero'] == restored_sync['beforeNonZero'] \
             and restored_sync['maxDiff'] <= 3, f'pause menu #text not restored synchronously: {restored_sync}'
         tab.wait_for_function("!document.querySelector('#help .shot-save').hasAttribute('aria-busy')", timeout=15000)
+        assert tab.locator('#help .shot-status').inner_text().startswith('Saved as ')
 
-        # 6. Error during paused capture must show error status with no unhandled rejection
+        # 7. Error during paused capture must show error status with no unhandled rejection
         tab.evaluate("""() => {
-            globalThis._realDrawStill = twtpb.controller.drawStill;
             twtpb.controller.drawStill = () => { throw new Error('boom'); };
         }""")
         tab.locator('#help .shot-save').click()
@@ -349,23 +361,6 @@ def test_desktop():
         assert tab.evaluate("twtpb.model.isPaused === true && !twtpb.input.isDown('Mouse0')")
         tab.keyboard.press('Escape')
         assert tab.evaluate("twtpb.model.isPaused === true")
-
-        # 7. WebGL context lost disables button cleanly without crashing, and restoring re-enables it
-        tab.evaluate("""() => {
-            globalThis._loseExt = twtpb.gameView.gfx.gl.getExtension('WEBGL_lose_context');
-            _loseExt.loseContext();
-        }""")
-        tab.wait_for_function("twtpb.gameView.gfx.gl.isContextLost()", timeout=5000)
-        tab.keyboard.press('?')
-        tab.locator('#help').wait_for(state='visible')
-        assert tab.locator('#help .shot-save').is_disabled(), 'button should be disabled while WebGL context is lost'
-        assert 'restoring' in tab.locator('#help .shot-status').inner_text().lower()
-        tab.evaluate("_loseExt.restoreContext()")
-        tab.wait_for_function("!twtpb.gameView.gfx.gl.isContextLost()", timeout=10000)
-        tab.wait_for_function("!document.querySelector('#help .shot-save').disabled", timeout=10000)
-        assert tab.locator('#help .shot-status').inner_text() == ''
-        save_and_check(tab, 'desktop-after-restore')
-        tab.keyboard.press('Escape')
 
         assert not problems, problems
 

@@ -284,6 +284,7 @@ export class GameController {
 		const { gameView: view, gfx } = { ...this.core, gfx: this.core.gameView.gfx }, { model, time } = this, { player, boss } = model;
 		const state = model.getState();
 		gfx.startFrame();
+		this.core.text.startFrame();
 
 		let still = 0;
 		if (model.isPaused || (boss !== null && boss.getTimeLeft() <= 0.5)) still = 1;

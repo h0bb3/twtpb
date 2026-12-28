@@ -270,7 +270,6 @@ async function main() {
 	const text = new TextLayer(textCanvas);
 	const resize = () => {
 		fit(stage, [canvas, textCanvas]);
-		dropPausedShot();
 		text.isDirty = true;
 	};
 	resize();
@@ -337,9 +336,7 @@ async function main() {
 			if (this.reason()) return Promise.resolve(null);
 			const isGamePaused = !isSplash && controller.model.isPaused &&
 				controller.model.getState() === State.Playing && controller.menu.main === Main.None;
-			const out = isGamePaused && pausedShot && pausedShot.width === canvas.width && pausedShot.height === canvas.height
-				? pausedShot
-				: snapCanvas(true);
+			const out = isGamePaused && pausedShot ? pausedShot : snapCanvas(true);
 			if (!out) return Promise.resolve(null);
 			return new Promise(resolve => {
 				try {
