@@ -32,7 +32,8 @@ Two things live here:
 - `docs/js/model/`: the rules, without any drawing. `model.target` is told what happens (IEventTarget.h).
 - `docs/js/view/`: `gfx` (WebGL, the .fx shaders), `gameview` (GameView.cpp, ViewCore.cpp), `text`, `audio`, `input`,
   `menu` (Menu.cpp), `gamecontroller` (GameController.cpp, ViewManager.cpp).
-- `docs/js/main.js`: loading, splash, loop. `docs/js/store.js`: settings, unlocked gates and scores in `localStorage`.
+- `docs/js/main.js`: loading, splash, loop. `docs/js/store.js`: settings, unlocked gates and scores in `localStorage`,
+  and as JSON out and in.
 - `docs/assets/` is made by `tools/convert_assets.py` from the `data` folder of the original, which is not in this
   repository (Tobias has it). Do not edit the files by hand.
 
@@ -85,6 +86,13 @@ Two things live here:
   they are hidden also in menus if they would lie on the picture or the name field. The three stand in a column where the
   room is beside the picture (at 1440x900 there are only 120 px) and in a row where it is above; upright on a phone the
   picture starts below them, also under a notch in fullscreen.
+- **Progress & scores** in the help box (`view/savebox.js`) takes what is saved to another browser as JSON: `exportData` and
+  `parseImport` in `store.js`. A save replaces everything, it is not merged. A score that the game could not have made
+  refuses the whole save; a setting that makes no sense is only its default. `unlockedLevels` is the number of the last
+  open gate from 0, so at most `MAX_LEVELS - 1`, and the line for the player says one more. Loading works also before the
+  game is there, so it changes `saved`, `settings` and the list of scores in place, and the model when there is one. Raise
+  `VERSION` only when old saves cannot be read any more; a new setting needs just a default and a line in `cleanSetting`.
+- The box's **Close** has `autofocus`, so that Enter and Space close it and do not open Progress & scores. `?` in its text field is a letter.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

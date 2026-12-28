@@ -52,7 +52,7 @@ function fill(list, parts) {
 
 /**
  * The button and the box. Nothing that is pressed while the box is open reaches the game (input.isCovered).
- * core: {input, settings, canFullscreen, open()}; open() is told before the box is shown, and pauses the game.
+ * core: {input, settings, canFullscreen, saveBox, open()}; open() is told before the box is shown, and pauses the game.
  */
 export class Help {
 	constructor(button, dialog, stage, core) {
@@ -66,7 +66,7 @@ export class Help {
 		dialog.addEventListener('pointerdown', e => { isBeside = e.target === dialog; });
 		dialog.addEventListener('click', e => { if (isBeside && e.target === dialog) dialog.close(); });
 		dialog.addEventListener('keydown', e => {
-			if (e.key !== '?') return;
+			if (e.key !== '?' || e.target.closest('textarea')) return;
 			e.preventDefault();
 			e.stopPropagation();	// or the game would open it again
 			if (!e.repeat) dialog.close();	// held since it opened
@@ -78,9 +78,15 @@ export class Help {
 	show() {
 		if (this.isOpen) return;
 		this.open();
-		fill(this.dialog.querySelector('.controls'), sections(this.input, this.settings, this.canFullscreen));
+		this.refresh();
+		this.saveBox.reset();
 		this.dialog.showModal();
 		this.dialog.querySelector('.box').scrollTop = 0;
+	}
+
+	/** The controls as they are set now. */
+	refresh() {
+		fill(this.dialog.querySelector('.controls'), sections(this.input, this.settings, this.canFullscreen));
 	}
 
 	/** To be told every frame: the button is faint while playing, and gone if it would be on the picture then. */

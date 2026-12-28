@@ -8,9 +8,11 @@ import { Blend, Gfx, rgb } from './view/gfx.js';
 import { GameController, STEP } from './view/gamecontroller.js';
 import { GameView, normalizedPeriod } from './view/gameview.js';
 import { Help } from './view/help.js';
-import { DEFAULTS, Input } from './view/input.js';
+import { Input } from './view/input.js';
+import { Main } from './view/menu.js';
+import { SaveBox } from './view/savebox.js';
 import { TextLayer } from './view/text.js';
-import { store } from './store.js';
+import { DEFAULT_SETTINGS, store } from './store.js';
 
 const BASE = new URL('../assets/', import.meta.url).href;
 const SHIPS = ['sumo', 'thesvurd', 'transmorpher', 'samurai'];
@@ -246,10 +248,7 @@ async function main() {
 	globalThis.isStarted = true;	// index.html shows Try again if this never comes
 	const stage = $('stage'), canvas = $('game'), textCanvas = $('text');
 	const saved = store.load();
-	const settings = {
-		levelOfDetail: 2, musicVolume: 1, soundVolume: 1,
-		...DEFAULTS.mouse, ...DEFAULTS.keyboard, ...DEFAULTS.pad, ...saved.settings,
-	};
+	const settings = { ...DEFAULT_SETTINGS, ...saved.settings }, scores = store.scores(saved.scores);
 
 	let controller = null, gfx = null;
 	const showRestoring = () => status.show('Restoring graphics…');
@@ -281,8 +280,21 @@ async function main() {
 
 	input.isAway = () => !$('retry').hidden;
 
+	/** What was read replaces what there is, also while the game is loading. */
+	const applySave = ({ unlockedLevels, settings: read, scores: list }) => {
+		saved.unlockedLevels = unlockedLevels;
+		Object.assign(settings, read);
+		scores.list.splice(0, Infinity, ...list);
+		if (controller) {
+			const { model, menu } = controller;
+			model.unlockedLevels = unlockedLevels;
+			if (menu.main === Main.Start) menu.hot = Main.None;		// the gate may be locked now
+		}
+		help.refresh();
+		return store.save({ unlockedLevels, settings, scores: scores.list });
+	};
 	const help = new Help($('help-button'), $('help'), stage, {
-		input, settings, canFullscreen: fullscreen.isPossible,
+		saveBox: new SaveBox($('save'), applySave), input, settings, canFullscreen: fullscreen.isPossible,
 		open() {
 			controller?.loseFocus();	// pauses a game, and lets go of what is held without a click
 			input.loseFocus();
@@ -311,7 +323,6 @@ async function main() {
 	const gameView = new GameView(gfx, assets, settings, audio);
 	const splash = new Splash(gameView);
 	let isSplash = true;
-	const scores = store.scores(saved.scores);
 	rng.srand(Date.now());
 	const model = new Model(assets.levels, scores, saved.unlockedLevels);
 	const core = {

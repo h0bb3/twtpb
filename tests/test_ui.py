@@ -2,6 +2,7 @@
 
     python tests/test_ui.py [folder for pictures]
 """
+import json
 import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -779,7 +780,7 @@ def help_box(p):
             is_help(p, True)
             p.press('ArrowDown')
             if closer == 'Close':
-                p.tab.locator('#help button').click()
+                p.tab.locator('#help form button').click()
             elif closer == 'beside':
                 p.tab.mouse.click(5, 450)
             else:
@@ -927,8 +928,8 @@ def help_touch(p):
     assert box['x'] >= 0 and box['y'] >= 0 and box['x'] + box['width'] <= size['width'] and box['y'] + box['height'] <= size['height'], box
     p.shot('open')
     assert p.tab.locator('#help h3').first.inner_text() == 'Touch'
-    p.tab.locator('#help button').scroll_into_view_if_needed()
-    p.tab.locator('#help button').tap()
+    p.tab.locator('#help form button').scroll_into_view_if_needed()
+    p.tab.locator('#help form button').tap()
     is_help(p, False)
     p.is_state('Playing paused')
     p.expect('input.touches.size', 0)
@@ -947,6 +948,174 @@ def help_touch(p):
         [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
     is_help(p, True)
     p.is_state('Playing paused')
+
+
+def save_box(p):
+    """Progress & scores in the help box: out as a file and a text, in again, and what is wrong changes nothing."""
+    tab, size, is_touch = p.tab, p.tab.viewport_size, p.prefix != 'save'
+    button, box, field = tab.locator('#help-button'), tab.locator('#save'), tab.locator('#save textarea')
+    status = tab.locator('#save .save-status')
+    press = (lambda at: at.tap()) if is_touch else (lambda at: at.click())
+    kept = lambda: tab.evaluate('JSON.parse(localStorage.twtpb ?? "{}")')
+
+    def open_box(by_key=False):
+        p.press('?') if by_key else press(button)
+        is_help(p, True)
+        assert not field.is_visible(), 'it is not closed at first'
+        press(box.locator('summary'))
+        field.wait_for()
+
+    def close():
+        press(tab.locator('#help form button'))
+        is_help(p, False)
+
+    def load(text):
+        field.fill(text if isinstance(text, str) else json.dumps(text))
+        press(box.locator('.save-load'))
+        p.wait()
+        return status.inner_text()
+
+    # in the splash already; a browser where nothing was saved gives the defaults
+    p.wait()
+    open_box()
+    with tab.expect_download() as download:
+        press(box.locator('.save-export'))
+    assert download.value.suggested_filename == 'twtpb-save.json'
+    first = json.loads(Path(download.value.path()).read_text('utf-8'))
+    assert list(first) == ['version', 'unlockedLevels', 'settings', 'scores'], first
+    assert (first['version'], first['unlockedLevels'], first['scores'], first['settings']['kbdFire']) == (1, 0, [], 'Space'), first
+    for part in ('summary', 'textarea', '.save-load', '.save-import', '.save-export', '.save-copy'):
+        at = box.locator(part)
+        at.scroll_into_view_if_needed()
+        a, b = at.bounding_box(), tab.locator('#help').bounding_box()
+        assert a['x'] >= b['x'] and a['x'] + a['width'] <= b['x'] + b['width'], f'{part} is outside: {a} {b}'
+        assert b['y'] >= 0 and b['y'] + b['height'] <= size['height'], b
+    assert tab.evaluate("(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector('#help .box'))")
+    p.shot('open')
+
+    # from a file: seen in the game at once, kept, and only what the game knows
+    save = {'version': 1, 'unlockedLevels': 5, 'extra': 1, 'scores': [{'name': 'Low', 'score': 100}, {'name': '<b>To p!</b>', 'score': 9000, 'x': 1}],
+            'settings': {'musicVolume': 0.25, 'soundVolume': 7, 'kbdFire': 'KeyJ', 'kbdUp': 'Escape', 'padFire': 'x', 'levelOfDetail': 1.5, 'evil': 1}}
+    box.locator('input[type=file]').set_input_files({'name': 'a.json', 'mimeType': 'application/json', 'buffer': json.dumps(save).encode()})
+    p.wait(300)
+    assert status.inner_text() == 'Loaded: 6 levels unlocked, 2 scores.', status.inner_text()
+    p.shot('loaded')
+    settings = {**first['settings'], 'musicVolume': 0.25, 'soundVolume': 1, 'kbdFire': 'KeyJ'}
+    scores = [{'name': 'bTopb', 'score': 9000}, {'name': 'Low', 'score': 100}]
+    good = {'unlockedLevels': 5, 'settings': settings, 'scores': scores}
+    assert kept() == good, kept()
+    assert tab.locator('#help dt', has_text='J').count() == 1, 'the controls of the box are the old ones'
+    p.expect('[model.unlockedLevels, audio.settings.musicVolume, input.settings.kbdFire, controller.core.scores.list[0].name].join()', '5,0.25,KeyJ,bTopb')
+
+    # what is wrong is told, and changes nothing
+    ok = {**good, 'version': 1}
+    for text, why in (('{', 'not valid JSON'), ('', 'Paste a save'), ('null', 'not a T.W.T.P.B. save'), ([], 'not a T.W.T.P.B. save'), ({}, 'not a T.W.T.P.B. save'),
+                      ({**ok, 'version': 2}, 'version'), ({**ok, 'unlockedLevels': '9'}, 'unlocked levels'), ({**ok, 'settings': []}, 'settings'),
+                      ({**ok, 'scores': {}}, 'scores'), ({**ok, 'scores': [None]}, 'Score 1'), ({**ok, 'scores': [*scores, {'name': 'A', 'score': 1.5}]}, 'Score 3'),
+                      ({**ok, 'scores': [{'name': '?', 'score': 5}]}, 'Score 1'), ({**ok, 'scores': [{'name': 'A', 'score': 0}]}, 'Score 1')):
+        said = load(text)
+        assert why in said and 'error' in status.get_attribute('class'), f'{text!r}: {said}'
+        assert kept() == good, f'{text!r} changed what is kept'
+    p.expect('model.unlockedLevels', 5)
+    p.shot('error')
+
+    # what is typed in the box is text, and nothing of it reaches the game
+    field.fill('')
+    field.focus()
+    tab.keyboard.type('m? jz')
+    p.press('Enter')
+    p.press('ArrowDown')
+    assert field.input_value() == 'm? jz\n', field.input_value()
+    is_help(p, True)
+    p.expect('[audio.isMuted, input.typed, [...input.keys.values()].some(key => key.isDown || key.isHeld)].join()', 'false,,false')
+    p.expect('[controller.menu.main, controller.menu.hot].join()', '-1,1')
+
+    # the keyboard of a phone: the box is above it
+    if is_touch:
+        see = lambda height: tab.evaluate("""height => { Object.defineProperty(visualViewport, 'height', { value: height, configurable: true });
+            visualViewport.dispatchEvent(new Event('resize')); }""", height)
+        see(round(size['height'] * 0.5))
+        p.wait()
+        b = tab.locator('#help').bounding_box()
+        assert b['y'] >= 0 and b['y'] + b['height'] <= size['height'] * 0.5 + 1, f'behind the keyboard: {b}'
+        a = field.bounding_box()
+        assert a['y'] >= b['y'] and a['y'] + a['height'] <= b['y'] + b['height'], f'the text is not seen: {a} {b}'
+        p.shot('keyboard')
+        see(size['height'])
+        p.wait()
+    close()
+    p.press('Escape')
+
+    # the menus show it, also when the gate that was chosen is locked by what is loaded
+    (p.tap if is_touch else p.click)(400, 207)
+    p.shot('highscores')
+    p.press('Escape')
+    p.tap(400, 162) if is_touch else p.click(400, 162)
+    p.tap(400, 432) if is_touch else p.click(400, 432)
+    p.expect('controller.menu.main', 0)
+    p.shot('gates')
+    p.ask('{ controller.menu.hot = 5; }')
+    open_box()
+    assert load({**ok, 'unlockedLevels': 1, 'scores': []}) == 'Loaded: 2 levels unlocked, 0 scores.'
+    close()
+    p.expect('[model.unlockedLevels, controller.menu.hot].join()', '1,0')
+    # more than there are: the last gate, and the best hundred
+    open_box()
+    assert load({**ok, 'unlockedLevels': 99, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]}) == 'Loaded: 10 levels unlocked, 100 scores.'
+    p.expect('[model.unlockedLevels, controller.core.scores.list.length, controller.core.scores.list[0].score, controller.core.scores.list[99].score].join()', '9,100,130,31')
+
+    # Copy gives the same as Load takes; without the clipboard the text is in the box
+    if not is_touch:
+        press(box.locator('.save-copy'))
+        p.wait()
+        assert status.inner_text() == 'Copied.', status.inner_text()
+        copied = tab.evaluate('navigator.clipboard.readText()')
+        assert load(ok).startswith('Loaded') and kept() == good
+        assert load(copied) == 'Loaded: 10 levels unlocked, 100 scores.' and kept()['scores'][0] == {'name': 'N129', 'score': 130}
+    tab.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }")
+    press(box.locator('.save-copy'))
+    p.wait()
+    assert json.loads(field.input_value()) == {'version': 1, **kept()}
+    close()
+
+    # a new score comes after what was loaded, and all is there on the next visit
+    open_box()
+    load(ok)
+    close()
+    p.ask("{ controller.core.scores.addScore('Mid', 500); }")
+    tab.reload()
+    wait_for_game(tab)
+    p.expect("[model.unlockedLevels, audio.settings.musicVolume, controller.core.scores.list.map(s => s.name).join('-')].join()", '5,0.25,bTopb-Mid-Low')
+
+    # in a paused game it stays paused, and goes on
+    p.press('Escape')
+    p.ask('{ model.startGame(0, 1); model.nextLevel(); controller.briefingButton.reset(); }')
+    for _ in range(4):
+        if p.state() != 'Playing':
+            p.press('KeyJ')
+    p.is_state('Playing')
+    open_box(by_key=True)    # the mouse is locked
+    load({**ok, 'unlockedLevels': 3})
+    close()
+    p.is_state('Playing paused')
+    p.expect('[model.unlockedLevels, model.levelIx].join()', '3,0')
+    p.press('Escape')
+    p.is_state('Playing')
+
+
+def save_loading(p):
+    """A save that is loaded before the game is there is in it when it comes."""
+    p.tab.wait_for_function("document.getElementById('message').textContent.length > 3")
+    p.tab.locator('#help-button').click()
+    p.tab.locator('#save summary').click()
+    p.tab.locator('#save textarea').fill(json.dumps({'version': 1, 'unlockedLevels': 4, 'settings': {'soundVolume': 0.5}, 'scores': [{'name': 'Early', 'score': 7}]}))
+    p.tab.locator('#save .save-load').click()
+    assert p.tab.locator('#save .save-status').inner_text() == 'Loaded: 5 levels unlocked, 1 score.'
+    assert not p.tab.evaluate('Boolean(globalThis.twtpb)'), 'the game was there already'
+    p.tab.keyboard.press('Escape')
+    p.tab.held[0].continue_()
+    wait_for_game(p.tab)
+    p.expect('[model.unlockedLevels, audio.settings.soundVolume, controller.core.scores.list[0].name].join()', '4,0.5,Early')
 
 
 def corner(p):
@@ -1892,6 +2061,8 @@ def hold_levels(tab):
 def lost_early(p):
     """The graphics are lost while loading, and are still away when the game is there; and then once more in the splash."""
     p.tab.wait_for_function("document.getElementById('message').textContent.length > 3")
+    # Chrome may have lost them by itself, and then there is no extension
+    p.tab.wait_for_function("!document.getElementById('game').getContext('webgl2').isContextLost()")
     p.tab.evaluate("""() => { globalThis.loss = document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context');
         loss.loseContext(); }""")
     p.wait(300)
@@ -1927,7 +2098,8 @@ def lost_early(p):
 # those who come before the game is loaded, and what is wrong then
 EARLY = {'retry': break_network, 'retry_touch': break_server, 'without_webgl': no_webgl, 'lost_early': hold_levels,
          'script': break_script('menu.js'), 'script_touch': break_script('main.js'), 'music': break_music, 'music_held': hold_music,
-         'hidden': watch_screen, 'hidden_early': watch_loading, 'corner_loading': hold_levels_without_fullscreen}
+         'hidden': watch_screen, 'hidden_early': watch_loading, 'corner_loading': hold_levels_without_fullscreen,
+         'save_loading': hold_levels}
 
 PEOPLE = {
     'retry': (retry, {'viewport': {'width': 1000, 'height': 600}}),
@@ -1957,6 +2129,10 @@ PEOPLE = {
     'help': (help_box, {'viewport': {'width': 1440, 'height': 900}}),
     'help_touch': (help_touch, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'help_covering': (help_covering, {'viewport': {'width': 800, 'height': 600}}),
+    'save': (save_box, {'viewport': {'width': 1440, 'height': 900}, 'permissions': ['clipboard-read', 'clipboard-write']}),
+    'save_upright': (save_box, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'save_lying': (save_box, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'save_loading': (save_loading, {'viewport': {'width': 1000, 'height': 600}}),
     'corner': (corner, {'viewport': {'width': 1440, 'height': 900}}),
     'corner_upright': (corner, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'corner_lying': (corner, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),

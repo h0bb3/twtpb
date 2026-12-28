@@ -54,7 +54,9 @@
 	#corner [aria-pressed=true] .off, #corner [aria-pressed=false] .on { display: none; }
 	#help {
 		padding: 0; border: 1px solid #4f6f9d; background: #06101f; color: #cde;
-		width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px);
+		width: min(560px, calc(100% - 24px)); max-height: calc(var(--height, 100%) - 24px);
+		/* in the middle of what the keyboard of a phone leaves */
+		top: var(--top, 0px); bottom: calc(100% - var(--top, 0px) - var(--height, 100%));
 		font: 13px/1.4 Verdana, "DejaVu Sans", Geneva, sans-serif;
 	}
 	#help[open] { display: flex; }
@@ -68,9 +70,22 @@
 	#help dt { color: #fff; font-weight: bold; }
 	#help dd { margin: 0; }
 	#help button {
-		display: block; margin: 14px auto 0; padding: 10px 24px; cursor: pointer;
+		padding: 10px 24px; cursor: pointer;
 		font: bold 14px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d;
 	}
+	#help form button { display: block; margin: 14px auto 0; }
+	#save { margin-top: 14px; border-top: 1px solid #4f6f9d80; }
+	#save summary { padding: 10px 0; cursor: pointer; font-weight: bold; color: #8fb4e8; }
+	#save p { margin: 0 0 10px; }
+	#save .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+	#save button { padding: 10px 14px; font-size: 13px; }
+	/* 16px, or a phone zooms in on it */
+	#save textarea {
+		display: block; box-sizing: border-box; width: 100%; height: 72px; margin-bottom: 8px; padding: 8px; resize: vertical;
+		font: 16px/1.3 monospace; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d;
+	}
+	#save .save-status { min-height: 1.4em; margin: 0; color: #9fe0a8; overflow-wrap: anywhere; }
+	#save .save-status.error { color: #ffb08a; }
 	/* on a phone held upright the hand has the room below the picture */
 	@media (orientation: portrait) and (pointer: coarse) {
 		#surface { align-items: start; padding-top: max(env(safe-area-inset-top) + 56px, 8vh); }	/* the corner's buttons above it */
@@ -103,7 +118,17 @@
 	<div class="box">
 		<h2 id="help-title">Controls</h2>
 		<div class="controls"></div>
-		<form method="dialog"><button>Close</button></form>
+		<details id="save">
+			<summary>Progress &amp; scores</summary>
+			<p>Unlocked levels, settings and highscores are kept in this browser only. Take them to another one as a file or a text.</p>
+			<div class="row"><button type="button" class="save-export">Export JSON</button><button type="button" class="save-copy">Copy</button></div>
+			<p>Loading a save replaces all that is kept here.</p>
+			<textarea class="save-text" aria-label="A save as JSON" placeholder="Paste JSON here" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+			<div class="row"><button type="button" class="save-load">Load</button><button type="button" class="save-import">Import file</button></div>
+			<input type="file" class="save-file" accept=".json,application/json" aria-label="A save as a file" hidden>
+			<p class="save-status" role="status" aria-live="polite"></p>
+		</details>
+		<form method="dialog"><button autofocus>Close</button></form>
 	</div>
 </dialog>
 <noscript>The game needs JavaScript.</noscript>
