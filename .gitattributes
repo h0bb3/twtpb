@@ -1,0 +1,2 @@
+# sw.js knows the files by their hash: they must be the same bytes everywhere
+docs/** -text

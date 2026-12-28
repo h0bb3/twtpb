@@ -1,0 +1,18 @@
+{
+	"name": "T.W.T.P.B. — They Want Their Planet Back",
+	"short_name": "T.W.T.P.B.",
+	"description": "The frantic arcade shooter T.W.T.P.B. from Spell of Play Studios (2007-2011).",
+	"lang": "en",
+	"start_url": "./",
+	"scope": "./",
+	"display": "standalone",
+	"background_color": "#000407",
+	"theme_color": "#000407",
+	"categories": ["games"],
+	"icons": [
+		{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+		{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+		{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+		{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+	]
+}

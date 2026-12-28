@@ -244,6 +244,13 @@ function fit(stage, canvases) {
 	}
 }
 
+/** sw.js keeps the game for when there is no network. A browser that does not want it plays as before. */
+async function keepOffline() {
+	try {
+		if (isSecureContext && 'serviceWorker' in navigator) await navigator.serviceWorker.register(new URL('../sw.js', import.meta.url));
+	} catch { /* private window, or not allowed */ }
+}
+
 async function main() {
 	globalThis.isStarted = true;	// index.html shows Try again if this never comes
 	const stage = $('stage'), canvas = $('game'), textCanvas = $('text');
@@ -319,6 +326,7 @@ async function main() {
 	}
 	audio.loadMusic(BASE);
 	addEventListener('online', () => audio.retryMusic());
+	keepOffline();		// not before all is read: it must not compete with the loading
 
 	const gameView = new GameView(gfx, assets, settings, audio);
 	const splash = new Splash(gameView);

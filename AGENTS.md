@@ -36,6 +36,10 @@ Two things live here:
   and as JSON out and in.
 - `docs/assets/` is made by `tools/convert_assets.py` from the `data` folder of the original, which is not in this
   repository (Tobias has it). Do not edit the files by hand.
+- `docs/sw.js` and `docs/manifest.webmanifest` make the game installable and playable without a network. **After every change
+  in `docs/`: `python tools/update_sw.py`**, which writes the list of files and their versions in `sw.js`. It is not a build
+  step: online the game runs without it, but the copy for offline is then an old release, or none for who is new.
+  `icon-192.png` and `icon-512.png` are made from `icon.png` by `tools/make_icons.py`.
 
 ## Facts that are easy to miss
 
@@ -112,6 +116,18 @@ Two things live here:
 - A music track that did not come is read again when the browser is `online`, or once each time it is to be heard. The two level
   tracks may therefore come at different times: the late one starts at the place where the other is (`since` in `audio.js`).
 
+- `sw.js` takes page and scripts from the network first and the files in `assets/` from what is kept. What is kept of a release is
+  kept whole: `keep` checks it against the version, a hash, since GitHub's servers may give old and new files for a while after a
+  push. A script that comes from the network is therefore never put in the cache by itself. A page that was opened from the
+  cache gets its scripts from there too (`fromCache`), also when the network is only slow.
+- An asset that is changed under the same name is seen at the second visit. Give it a new name if a script needs the new one.
+- Requests with `cache: 'reload'` (Try again) pass `sw.js` by. Only the Ogg music is kept beforehand, and only if it comes; what
+  else a browser asks for (AAC in older Safari) is kept when it is read. h0bb3.github.io has other games: only caches that
+  begin with `twtpb-` are ours.
+- In a worker, read each answer to its end before waiting for the others: Chrome lets no more requests out while some are
+  unread, and the installation of `sw.js` then hangs without an error.
+- `docs/** -text` in `.gitattributes`: with other line ends the hashes in `sw.js` would be wrong.
+
 - NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the
   glow, the icons. `canAntialias` in `gfx.js` turns it off there only; Direct3D, Vulkan and Intel draw every frame right.
   A picture of one frame does not show it: `tests/test_flicker.py` draws the same moment 150 times.
@@ -122,7 +138,10 @@ Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them be
 
     python tests/test_model.py              # plays the rules through all levels, two loops (a minute)
     python tests/test_ui.py [folder]        # mouse, keyboard, touch and gamepad, from the menu to the highscores
+    python tests/test_pwa.py [folder]       # installing, offline, a new release, and a network that is slow or broken
     python tests/test_flicker.py [args]     # one moment drawn 150 times; args go to Chrome
     python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
+
+All but `test_pwa.py` run without the service worker (`browser.py`): it asks for files of its own, and they count requests.
 
 To play it here: `python -m http.server -d docs` and open http://localhost:8000.

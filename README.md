@@ -1,5 +1,5 @@
 # t.w.t.p.b.
-**[Play it in your browser](https://h0bb3.github.io/twtpb/)** - mouse, keyboard, gamepad or touch. M turns the sound off and on, Alt+Enter fullscreen, ? lists the controls; all three are also buttons in the corner. Under the ? you can also export your progress, settings and highscores and load them in another browser.
+**[Play it in your browser](https://h0bb3.github.io/twtpb/)** - mouse, keyboard, gamepad or touch. It can be installed as an app, and after the first visit it also starts without a network. M turns the sound off and on, Alt+Enter fullscreen, ? lists the controls; all three are also buttons in the corner. Under the ? you can also export your progress, settings and highscores and load them in another browser.
 
 A bullet hell shmup I created and released a few years back. It features a few levels ending with boss battles, and your ship is upgraded with abilities as you progress.  
 Mostly for educational purposes and you cannot really compile it as there is a lot of game engine code missing. But maybe you can learn something.
