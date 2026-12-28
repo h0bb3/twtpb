@@ -995,12 +995,12 @@ def save_box(p):
 
     # from a file: seen in the game at once, kept, and only what the game knows
     save = {'version': 1, 'unlockedLevels': 5, 'extra': 1, 'scores': [{'name': 'Low', 'score': 100}, {'name': '<b>To p!</b>', 'score': 9000, 'x': 1}],
-            'settings': {'musicVolume': 0.25, 'soundVolume': 7, 'kbdFire': 'KeyJ', 'kbdUp': 'Escape', 'padFire': 'x', 'levelOfDetail': 1.5, 'evil': 1}}
+            'settings': {'musicVolume': 0.25, 'soundVolume': 7, 'kbdFire': 'KeyJ', 'kbdUp': 'Escape', 'kbdNext': 'F8', 'kbdPrev': 'Mouse9', 'kbdDown': 'Bogus', 'kbdAbility': 'Mouse2', 'padFire': 'x', 'levelOfDetail': 1.5, 'evil': 1}}
     box.locator('input[type=file]').set_input_files({'name': 'a.json', 'mimeType': 'application/json', 'buffer': json.dumps(save).encode()})
     p.wait(300)
     assert status.inner_text() == 'Loaded: 6 levels unlocked, 2 scores.', status.inner_text()
     p.shot('loaded')
-    settings = {**first['settings'], 'musicVolume': 0.25, 'soundVolume': 1, 'kbdFire': 'KeyJ'}
+    settings = {**first['settings'], 'musicVolume': 0.25, 'soundVolume': 1, 'kbdFire': 'KeyJ', 'kbdAbility': 'Mouse2'}
     scores = [{'name': 'bTopb', 'score': 9000}, {'name': 'Low', 'score': 100}]
     good = {'unlockedLevels': 5, 'settings': settings, 'scores': scores}
     assert kept() == good, kept()
@@ -1064,6 +1064,19 @@ def save_box(p):
     assert load({**ok, 'unlockedLevels': 99, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]}) == 'Loaded: 10 levels unlocked, 100 scores.'
     p.expect('[model.unlockedLevels, controller.core.scores.list.length, controller.core.scores.list[0].score, controller.core.scores.list[99].score].join()', '9,100,130,31')
 
+    # a file that is slow to read does not come after what was loaded since, nor when the box is closed
+    slow = json.dumps({**ok, 'unlockedLevels': 2, 'scores': []}).encode()
+    for is_closed in (False, True):
+        tab.evaluate("() => { const real = Blob.prototype.text; Blob.prototype.text = async function () { await new Promise(r => setTimeout(r, 900)); Blob.prototype.text = real; return real.call(this); }; }")
+        box.locator('input[type=file]').set_input_files({'name': 'slow.json', 'mimeType': 'application/json', 'buffer': slow})
+        if is_closed:
+            close()
+        else:
+            load({**ok, 'unlockedLevels': 9, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]})
+        p.wait(1200)
+        p.expect('model.unlockedLevels', 9)
+    open_box()
+
     # Copy gives the same as Load takes; without the clipboard the text is in the box
     if not is_touch:
         press(box.locator('.save-copy'))
@@ -1101,6 +1114,24 @@ def save_box(p):
     p.expect('[model.unlockedLevels, model.levelIx].join()', '3,0')
     p.press('Escape')
     p.is_state('Playing')
+
+
+def save_name(p):
+    """What is loaded while the name is asked for may leave no place for the score: the box still has the mouse."""
+    p.press('Escape')
+    lose(p)
+    p.tab.locator('#help-button').click()
+    p.tab.locator('#save summary').click()
+    p.tab.locator('#save textarea').fill(json.dumps({'version': 1, 'unlockedLevels': 0, 'settings': {}, 'scores': [{'name': 'A', 'score': 99999}] * 100}))
+    p.tab.locator('#save .save-load').click()
+    p.wait(300)
+    p.is_state('GameOver')
+    assert not p.tab.evaluate('Boolean(document.pointerLockElement)'), 'the game took the mouse from the box'
+    p.tab.locator('#help form button').click()
+    is_help(p, False)
+    p.is_state('GameOver')
+    p.click(400, 300)
+    p.is_state('Starting')
 
 
 def save_loading(p):
@@ -2132,6 +2163,7 @@ PEOPLE = {
     'save': (save_box, {'viewport': {'width': 1440, 'height': 900}, 'permissions': ['clipboard-read', 'clipboard-write']}),
     'save_upright': (save_box, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
     'save_lying': (save_box, {'viewport': {'width': 844, 'height': 390}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),
+    'save_name': (save_name, {'viewport': {'width': 1440, 'height': 900}}),
     'save_loading': (save_loading, {'viewport': {'width': 1000, 'height': 600}}),
     'corner': (corner, {'viewport': {'width': 1440, 'height': 900}}),
     'corner_upright': (corner, {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True, 'device_scale_factor': 2}),

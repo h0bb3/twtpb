@@ -93,6 +93,8 @@ Two things live here:
   game is there, so it changes `saved`, `settings` and the list of scores in place, and the model when there is one. Raise
   `VERSION` only when old saves cannot be read any more; a new setting needs just a default and a line in `cleanSetting`.
 - The box's **Close** has `autofocus`, so that Enter and Space close it and do not open Progress & scores. `?` in its text field is a letter.
+  Scores that are loaded while the name is asked for may leave no place for the new one. The game is then in `GameOver`, which has the
+  mouse, so `lockPointer` does nothing under the box.
 - The name field (`#name`) is only for touch. It takes its own keys: `Input` ignores what is pressed in a form.
 - "Surrender to the Heretics" closed the program; a page cannot close itself, so the splash is shown again.
 

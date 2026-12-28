@@ -61,6 +61,7 @@ export class Help {
 		button.hidden = false;
 		listenToButton(button, this.input, () => this.show());
 		keepFromGame(dialog, this.input);
+		dialog.addEventListener('close', () => this.saveBox.reset());
 		// a click beside the box closes it; one that began inside it, as when a text is marked, does not
 		let isBeside = false;
 		dialog.addEventListener('pointerdown', e => { isBeside = e.target === dialog; });
@@ -79,7 +80,6 @@ export class Help {
 		if (this.isOpen) return;
 		this.open();
 		this.refresh();
-		this.saveBox.reset();
 		this.dialog.showModal();
 		this.dialog.querySelector('.box').scrollTop = 0;
 	}

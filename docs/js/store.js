@@ -57,15 +57,21 @@ export function exportData() {
 	return { version: VERSION, unlockedLevels, settings: cleanSettings(settings), scores: scores.map(({ name, score }) => ({ name, score })) };
 }
 
+// what the menu can bind: a KeyboardEvent.code, or a button of the mouse. F1-F12 and the Windows key are the browser's.
+const KEYS = new RegExp(`^(${[
+	'Key[A-Z]', 'Digit\\d', 'Numpad(\\d|Add|Subtract|Multiply|Divide|Decimal|Comma|Enter|Equal)', 'NumLock',
+	'Arrow(Left|Right|Up|Down)', '(Control|Shift|Alt)(Left|Right)', 'Space', 'Tab', 'Backspace', 'CapsLock', 'ContextMenu',
+	'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'PrintScreen', 'ScrollLock', 'Pause',
+	'Backquote', 'Minus', 'Equal', 'Bracket(Left|Right)', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash',
+	'Intl(Backslash|Ro|Yen)', 'Lang[1-5]', 'Convert', 'NonConvert', 'KanaMode', 'Mouse[1-5]',
+].join('|')})$`);
+
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 /** One setting as the menu could have made it, or undefined. */
 function cleanSetting(name, value) {
-	if (name.startsWith('kbd') && name !== 'kbdSensitivity') {	// a KeyboardEvent.code, or a button of the mouse
-		const isKey = typeof value === 'string' && /^[A-Z][A-Za-z0-9]{0,31}$/.test(value);
-		return isKey && !['Mouse0', 'Enter', 'Escape'].includes(value) ? value : undefined;
-	}
+	if (name.startsWith('kbd') && name !== 'kbdSensitivity') return typeof value === 'string' && KEYS.test(value) ? value : undefined;
 	if (!Number.isFinite(value)) return undefined;
 	if (name.endsWith('Volume')) return clamp(value, 0, 1);
 	if (name.endsWith('Sensitivity')) return clamp(value, 0.1, 4);

@@ -19,14 +19,18 @@ export class SaveBox {
 		file.addEventListener('change', async () => {
 			const [chosen] = file.files;
 			if (!chosen) return;
-			try {
-				if (chosen.size > MAX_SIZE) this.say('This file is too large to be a save.', true);
-				else this.load(await chosen.text());
-			} catch {
-				this.say('The file could not be read.', true);
-			}
 			file.value = '';	// the same one can be chosen again
+			if (chosen.size > MAX_SIZE) {
+				this.say('This file is too large to be a save.', true);
+				return;
+			}
+			const reading = this.reading = {};
+			const text = await chosen.text().catch(() => null);
+			if (reading !== this.reading) return;	// something else was loaded meanwhile, or the box was closed
+			if (text === null) this.say('The file could not be read.', true);
+			else this.load(text);
 		});
+		details.addEventListener('toggle', () => { if (details.open) details.scrollIntoView({ block: 'start' }); });
 		// the keyboard of a phone makes the box lower (after fit() in main.js has been told)
 		window.visualViewport?.addEventListener('resize', () => {
 			if (document.activeElement === this.field) this.field.scrollIntoView({ block: 'nearest' });
@@ -35,6 +39,7 @@ export class SaveBox {
 
 	/** Closed and empty, as when the page came. */
 	reset() {
+		this.reading = null;
 		this.details.open = false;
 		this.field.value = '';
 		this.say('');
@@ -69,6 +74,7 @@ export class SaveBox {
 	}
 
 	load(text) {
+		this.reading = null;
 		if (!text.trim()) {
 			this.say('Paste a save in the box first.', true);
 			return;

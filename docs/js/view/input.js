@@ -348,7 +348,7 @@ export class Input {
 	}
 
 	lockPointer() {
-		if (this.usesTouch || document.pointerLockElement || !this.surface.requestPointerLock) return;
+		if (this.usesTouch || this.isCovered() || document.pointerLockElement || !this.surface.requestPointerLock) return;
 		try {
 			// refused without a click, or just after Esc: the mouse then steers as long as it is over the page
 			this.surface.requestPointerLock()?.catch?.(() => {});
