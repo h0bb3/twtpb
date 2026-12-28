@@ -7,15 +7,19 @@ export async function keepOffline() {
 		const registration = await navigator.serviceWorker.register(new URL('../sw.js', import.meta.url));
 		const watch = worker => worker?.addEventListener('statechange', letIn);
 		let timer = 0;
+		// Not at once: Chrome may forget it if the old worker is busy just then, as with the music. Then again, for the
+		// worker says no while there is another page.
 		const takeOver = () => {
+			registration.waiting?.postMessage('take over');
+			waitToTakeOver();
+		};
+		const waitToTakeOver = () => {
 			clearTimeout(timer);
-			if (!registration.waiting) return;
-			registration.waiting.postMessage('take over');
-			timer = setTimeout(takeOver, 5000);		// it says no while there is another page, also the one before a reload
+			if (registration.waiting) timer = setTimeout(takeOver, 5000);
 		};
 		const letIn = () => {
 			tellTracks();	// the old worker's music goes away with it
-			takeOver();
+			waitToTakeOver();
 		};
 		registration.addEventListener('updatefound', () => watch(registration.installing));
 		watch(registration.installing);

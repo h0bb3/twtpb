@@ -125,7 +125,8 @@ Two things live here:
 - A new worker takes over when a page has started the game (`keepOffline`, last in `main()`) and there is no other page, or else
   when all are closed, as browsers do. A release that does not start may thus replace the good one that is kept.
 - `keepOffline` asks for a new release itself (`update()`): `register()` does not, and Chrome alone may take minutes on a busy machine.
-  After a reload the page before it may still be counted as another, so taking over is asked for again every 5 s.
+  It then waits 5 s before the new worker is asked to take over: when the old one is busy just then (the music is read), Chrome 159
+  often leaves the new one waiting until the page is closed. That does no harm, for online the page is of the new release anyway.
 - Music is not a part of the installation. The page tells which tracks it could play, and those are kept: Ogg, or AAC in older
   Safari, also when they came late. It tells a worker that waits too.
 - Requests with `cache: 'reload'` (Try again) pass `sw.js` by. h0bb3.github.io has other games: only caches that begin with

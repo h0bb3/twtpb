@@ -274,7 +274,7 @@ def two_tabs(tab, base):
     tab.reload()
     is_release(tab, 5)
     until(tab, lambda: tab.evaluate('navigator.serviceWorker.getRegistration().then(r => Boolean(r.waiting))'))
-    tab.wait_for_timeout(6000)      # the page asks again after 5 s
+    tab.wait_for_timeout(11000)     # the page asks after 5 s, and again
     assert kept(tab).keys() >= old.keys(), 'taken over'
     until(tab, lambda: len(music(tab)) == 2 * len(MUSIC))   # that of the release that waits is kept as well
     # all are closed: now it takes over by itself, with its music
