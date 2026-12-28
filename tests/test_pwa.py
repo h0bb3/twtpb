@@ -1,36 +1,79 @@
 """The game can be installed, and is played without a network after the first visit (docs/sw.js).
 
-    python tests/test_pwa.py [folder for pictures]
+    python tests/test_pwa.py [folder for pictures [name of a test ...]]
 """
 import io
 import json
 import re
+import time
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from browser import DOCS, Handler, page, wait_for_game
-
-sys.path.insert(0, str(DOCS.parent / 'tools'))
-from update_sw import updated  # noqa: E402
+from browser import DOCS, Handler, page, update_sw, wait_for_game
 
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
-SW = (DOCS / 'sw.js').read_bytes()
 MUSIC = ['Briefing', 'Hiscore', 'LevelAA', 'LevelAB', 'Menu']
 
 
-def visit(tab):
+def visit(tab, tracks=len(MUSIC)):
     """The first visit: until everything is kept."""
     wait_for_game(tab)
-    tab.wait_for_function("navigator.serviceWorker.controller?.state === 'activated'", timeout=60000)
+    until(tab, lambda: tab.evaluate("navigator.serviceWorker.getRegistration().then(r => r?.active?.state === 'activated')"))
+    until(tab, lambda: len(music(tab)) == tracks)
+
+
+def until(tab, is_true):
+    end = time.monotonic() + 30
+    while not is_true():
+        assert time.monotonic() < end, f'{is_true.__code__.co_consts}: {kept(tab)}'
+        tab.wait_for_timeout(100)
 
 
 def kept(tab):
     """What is in the caches: {cache: [file]}."""
     return tab.evaluate("""async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async name =>
         [name, (await (await caches.open(name)).keys()).map(request => request.url.replace(/^.*?:\\d+\\//, ''))])))""")
+
+
+def music(tab):
+    return sorted(name.rsplit('/', 1)[-1] for names in kept(tab).values() for name in names if 'music' in name)
+
+
+def forget(tab, name):
+    """Takes a file out of what is kept, and all out of what the browser itself remembers."""
+    tab.evaluate("""async name => { for (const key of await caches.keys()) await (await caches.open(key)).delete(
+        new URL(name, document.baseURI)); }""", name)
+    tab.context.new_cdp_session(tab).send('Network.clearBrowserCache')
+
+
+def publish(**changed):
+    """A release with other files: publish(store=b'...') for js/store.js."""
+    new = {DOCS / 'js' / f'{name}.js': data for name, data in changed.items()}
+    Handler.replaced.update({file.name: data for file, data in new.items()})
+    read = Path.read_bytes
+    Path.read_bytes = lambda file: new[file] if file in new else read(file)
+    try:
+        Handler.replaced['sw.js'] = update_sw.updated().encode()
+    finally:
+        Path.read_bytes = read
+
+
+def new_store(number):
+    return (DOCS / 'js' / 'store.js').read_bytes() + b'\nglobalThis.release = %d;\n' % number
+
+
+def is_release(tab, number):
+    wait_for_game(tab)
+    got = tab.evaluate('globalThis.release')
+    assert got == number, f'release {got}, not {number}'
+
+
+def taken_over(tab, old):
+    """The worker of a new release is there, and what the old one kept is gone."""
+    until(tab, lambda: not set(old) & {name for name in kept(tab) if 'shell' in name})
 
 
 def go_offline(tab):
@@ -66,11 +109,6 @@ def play(tab, name):
         (SHOTS / f'pwa_{name}.png').write_bytes(picture)
     pixels = np.asarray(Image.open(io.BytesIO(picture)).convert('L'))
     assert pixels.std() > 8, f'nothing is drawn: {pixels.std()}'
-
-
-def files(tab, _):
-    """sw.js knows all files as they are now."""
-    assert SW == updated().encode(), 'docs/ has changed: run python tools/update_sw.py'
 
 
 def manifest(tab, base):
@@ -109,108 +147,144 @@ def offline(tab, base):
 
 
 def release(tab, base):
-    """A new release is seen at the next visit, and only its files are kept; those of other pages here are left alone."""
+    """A new release is seen at the next visit, also when the browser remembers the old, and only its files are kept."""
     visit(tab)
     tab.evaluate("caches.open('another-game')")
     old = kept(tab)
-    script = (DOCS / 'js' / 'store.js').read_bytes()
-    Handler.replaced['store.js'] = script + b'\nglobalThis.isNew = 1;\n'
+    Handler.replaced['store.js'] = new_store(1)     # and update_sw.py was forgotten
     tab.reload()
-    wait_for_game(tab)
-    assert tab.evaluate('globalThis.isNew') == 1, 'the network does not go first'
-    # the new script is not kept by itself, among old ones
+    is_release(tab, 1)
     go_offline(tab)
     tab.reload()
-    wait_for_game(tab)
-    assert tab.evaluate('globalThis.isNew') is None
+    is_release(tab, None)       # the new script is not kept among old ones
     tab.context.set_offline(False)
 
-    # sw.js of that release
-    real = DOCS / 'js' / 'store.js'
-    import update_sw
-    read = update_sw.Path.read_bytes
-    update_sw.Path.read_bytes = lambda file: Handler.replaced['store.js'] if file == real else read(file)
-    try:
-        Handler.replaced['sw.js'] = updated().encode()
-    finally:
-        update_sw.Path.read_bytes = read
+    publish(store=new_store(2))
     Handler.asked.clear()
-    tab.reload()
-    wait_for_game(tab)
-    tab.wait_for_function(f"async () => !(await caches.has({next(n for n in old if 'shell' in n)!r}))", timeout=30000)
+    tab.goto(base)
+    is_release(tab, 2)
+    taken_over(tab, old)
     new = kept(tab)
-    assert set(new) - set(old) and len(new) == 4 and 'another-game' in new, new.keys()
+    assert len(new) == 4 and 'another-game' in new, new.keys()
     assert Handler.asked['levels.json'] == Handler.asked['Menu.ogg'] == 0, 'read again without need'
     go_offline(tab)
+    tab.goto(base)
+    is_release(tab, 2)
+
+
+def broken_release(tab, base):
+    """A new release of which a file does not come, or that does not start: never mixed with the old, which stays for offline."""
+    visit(tab)
+    old = kept(tab)
+    publish(store=new_store(3))
+    Handler.missing.add('store.js')
     tab.reload()
-    wait_for_game(tab)
-    assert tab.evaluate('globalThis.isNew') == 1
+    button = tab.locator('#retry')
+    button.wait_for()
+    tab.wait_for_timeout(1000)
+    assert 'twtpb' not in tab.evaluate('Object.keys(globalThis)'), 'two releases at once'
+    publish(store=b'export const nothing = 0;')
+    Handler.missing.clear()
+    tab.reload()
+    button.wait_for()
+    tab.wait_for_timeout(3000)
+    assert kept(tab).keys() >= old.keys(), 'the old one is gone'
+    go_offline(tab)
+    tab.reload()
+    is_release(tab, None)
+    # mended
+    tab.context.set_offline(False)
+    publish(store=new_store(4))
+    tab.reload()
+    is_release(tab, 4)
+    taken_over(tab, old)
 
 
 def mixed(tab, base):
-    """In the middle of a release: a file that is not of this sw.js. No script is kept, and the game is played as before."""
+    """In the middle of a release: a file that is not of this sw.js. Nothing is kept, and the game is played as before."""
     wait_for_game(tab)
     tab.wait_for_function('navigator.serviceWorker.getRegistration().then(found => !found)', timeout=30000)
-    assert not any('shell' in name for name in kept(tab)), 'a mixture is kept'
+    assert not kept(tab), kept(tab).keys()
     play(tab, 'mixed')
 
 
 def without_music(tab, base):
-    """Tracks that do not come do not stop the rest, and are kept when they come later."""
-    visit(tab)
-    assert sorted(name for names in kept(tab).values() for name in names if 'music' in name) == \
-        [f'assets/music/{name}.ogg' for name in MUSIC if name not in ('Menu', 'Hiscore')]
+    """Tracks that do not come do not stop the rest. They are kept when they come, but only as they should be."""
+    visit(tab, tracks=2)
+    assert music(tab) == ['Briefing.ogg', 'LevelAA.ogg'], music(tab)
     Handler.missing.clear()
-    tab.context.new_cdp_session(tab).send('Network.clearBrowserCache')      # it remembers "not found"
-    tab.reload()
-    play(tab, 'music')
-    tab.wait_for_timeout(500)
+    Handler.replaced.clear()
+    go_offline(tab)
+    tab.wait_for_timeout(300)
+    tab.context.set_offline(False)      # the game reads again what it has not got
+    until(tab, lambda: len(music(tab)) == 4)
+    tab.context.new_cdp_session(tab).send('Network.clearBrowserCache')
+    tab.reload()                        # and now the one that was another
+    visit(tab)
     go_offline(tab)
     tab.reload()
     play(tab, 'music_offline')
 
 
-def try_again(tab, base):
-    """The button goes past what is kept, also when sw.js has the page."""
+def aac(tab, base):
+    """A browser that cannot play Ogg."""
     visit(tab)
-    tab.evaluate("""async () => { for (const name of await caches.keys()) await (await caches.open(name)).delete(
-        new URL('assets/levels.json', document.baseURI)); }""")
-    Handler.missing.add('levels.json')
+    assert music(tab) == [f'{name}.m4a' for name in MUSIC], music(tab)
+    go_offline(tab)
     tab.reload()
+    play(tab, 'aac')
+
+
+def no_ogg(tab):
+    tab.add_init_script("""{ const real = BaseAudioContext.prototype.decodeAudioData;
+        BaseAudioContext.prototype.decodeAudioData = function (data, ...args) {
+            return new Uint8Array(data)[0] === 0x4f ? Promise.reject(new DOMException('no', 'EncodingError')) : real.call(this, data, ...args); }; }""")
+
+
+def try_again(tab, base):
+    """The button goes past what is kept, and what was missing there is kept again."""
+    visit(tab)
+    tab.reload()        # now sw.js has the page
+    wait_for_game(tab)
+    Handler.asked.clear()
+    read = "([name, cache]) => fetch(name, { cache }).then(response => response.text()).then(text => text.length)"
+    for name in ('assets/levels.json', 'js/store.js'):
+        assert tab.evaluate(read, [name, 'reload']) > 100
+        assert Handler.asked[Path(name).name] == 1, f'{name} did not come from the network'
+    assert tab.evaluate(read, ['assets/levels.json', 'default']) > 100 and Handler.asked['levels.json'] == 1, 'not kept'
+
     button = tab.locator('#retry')
-    button.wait_for()
-    Handler.missing.clear()
-    Handler.asked.clear()
-    button.click()
-    wait_for_game(tab)
-    assert Handler.asked['levels.json'] == 1, Handler.asked
-    # a script that is kept: the network goes first, and then what is kept
-    Handler.missing.add('model.js')
+    for path in ('assets/levels.json', 'js/model/model.js'):
+        name = Path(path).name
+        forget(tab, path)
+        Handler.missing.add(name)
+        tab.reload()
+        button.wait_for()
+        Handler.missing.clear()
+        button.click()
+        wait_for_game(tab)
+        until(tab, lambda: any(path in names for names in kept(tab).values()))
+    Handler.missing.add('model.js')     # one that is kept: no button
     tab.reload()
     wait_for_game(tab)
-    # one that is not
-    tab.evaluate("""async () => { for (const name of await caches.keys()) await (await caches.open(name)).delete(
-        new URL('js/model/model.js', document.baseURI)); }""")
-    tab.reload()
-    button.wait_for()
-    Handler.missing.clear()
-    Handler.asked.clear()
-    button.click()
-    wait_for_game(tab)
-    assert Handler.asked['model.js'] == Handler.asked['enemy.js'] == 2, Handler.asked     # past the caches, and by the page
 
 
 def slow(tab, base):
-    """A network that does not answer: the game comes anyway, all of it from what is kept."""
+    """A network that stops answering, anywhere: the game comes anyway, from what is kept."""
     visit(tab)
-    Handler.replaced['store.js'] = b'export const nothing = 0;'     # of another release: would not go with the rest
-    Handler.silent.add('')
-    Handler.silent.add('index.html')
     try:
-        tab.goto(base, timeout=15000)
+        for names, how in (({'', 'index.html'}, Handler.silent), ({'', 'index.html'}, Handler.halted), ({'sw.js'}, Handler.silent),
+                           ({'main.js'}, Handler.halted), ({'model.js', 'store.js'}, Handler.silent)):
+            how.update(names)
+            start = time.monotonic()
+            tab.goto(base, timeout=20000)
+            wait_for_game(tab)
+            assert time.monotonic() - start < 20, f'{names}: too slow'
+            how.clear()
         play(tab, 'slow')
     finally:
         Handler.silent.clear()
+        Handler.halted.clear()
 
 
 def refused(tab, base):
@@ -225,25 +299,32 @@ def refuse(tab):
 
 BEFORE = {
     'mixed': lambda tab: Handler.replaced.update({'icon-192.png': b'something else'}),
-    'without_music': lambda tab: Handler.missing.update({'Menu.ogg', 'Menu.m4a', 'Hiscore.ogg', 'Hiscore.m4a'}),
+    'without_music': lambda tab: (Handler.missing.update({'Menu.ogg', 'Menu.m4a', 'Hiscore.ogg', 'Hiscore.m4a'}),
+                                  Handler.replaced.update({'LevelAB.ogg': (DOCS / 'assets/music/LevelAA.ogg').read_bytes()})),
+    'release': lambda tab: setattr(Handler, 'age', 600),
+    'aac': no_ogg,
     'refused': refuse,
 }
-TESTS = [files, manifest, offline, release, mixed, without_music, try_again, slow, refused]
+TESTS = [manifest, offline, release, broken_release, mixed, without_music, aac, try_again, slow, refused]
 
 if __name__ == '__main__':
     failed = False
-    for test in TESTS:
+    chosen = set(sys.argv[2:])
+    for test in [test for test in TESTS if not chosen or test.__name__ in chosen]:
         name = test.__name__
         Handler.missing.clear()
         Handler.replaced.clear()
         Handler.asked.clear()
+        Handler.age = 0
         with page(path='', viewport={'width': 800, 'height': 600}, service_workers='allow', before=BEFORE.get(name)) as (tab, problems):
             try:
                 test(tab, tab.url)
             except Exception as error:
-                problems.append(f'{type(error).__name__}: {error}')
-        if name in ('mixed', 'without_music', 'try_again'):     # Chrome's own line about a file that did not come
+                problems.append(f'{type(error).__name__}, line {error.__traceback__.tb_next.tb_lineno}: {error}')
+        if name in ('broken_release', 'mixed', 'without_music', 'aac', 'try_again'):     # Chrome's own line about a file that did not come
             problems = [s for s in problems if not s.startswith('Failed to load resource')]
+        if name == 'broken_release':
+            problems = [s for s in problems if 'does not provide an export' not in s]
         print(name, 'ok' if not problems else '\n  '.join(['FAILED', *problems]), flush=True)
         failed |= bool(problems)
     sys.exit(failed)

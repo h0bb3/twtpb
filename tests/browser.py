@@ -1,6 +1,7 @@
 """A server for docs/ and a Chrome page on it, for the tests."""
 import functools
 import io
+import sys
 import threading
 import time
 from collections import Counter
@@ -12,12 +13,19 @@ from playwright.sync_api import sync_playwright
 
 DOCS = Path(__file__).resolve().parent.parent / 'docs'
 
+sys.path.insert(0, str(DOCS.parent / 'tools'))
+import update_sw  # noqa: E402
+
+update_sw.update()      # what is tested is what is pushed
+
 
 class Handler(SimpleHTTPRequestHandler):
     missing = set()     # names of files that are not found, which the browser may remember
     asked = Counter()
     replaced = {}       # name: bytes to send instead of the file, as after a release
+    age = 0             # seconds that the browser may remember the files, as with GitHub Pages
     silent = set()      # names of files that are not answered until they are taken away from here
+    halted = set()      # the same, but the headers come
 
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript'}
 
@@ -27,8 +35,7 @@ class Handler(SimpleHTTPRequestHandler):
     def send_head(self):
         name = self.path.rsplit('/', 1)[-1]
         self.asked[name] += 1
-        while name in self.silent:
-            time.sleep(0.05)
+        self.wait_for(name, self.silent)
         self.is_missing = name in self.missing
         if self.is_missing:
             return self.send_error(404)
@@ -40,8 +47,18 @@ class Handler(SimpleHTTPRequestHandler):
             return io.BytesIO(self.replaced[name])
         return super().send_head()
 
+    @staticmethod
+    def wait_for(name, names):
+        while name in names:
+            time.sleep(0.05)
+
+    def copyfile(self, source, outputfile):
+        self.wfile.flush()
+        self.wait_for(self.path.rsplit('/', 1)[-1], self.halted)
+        super().copyfile(source, outputfile)
+
     def end_headers(self):
-        self.send_header('Cache-Control', 'public, max-age=600' if self.is_missing else 'no-store')
+        self.send_header('Cache-Control', 'public, max-age=600' if self.is_missing else f'public, max-age={self.age}' if self.age else 'no-store')
         super().end_headers()
 
 

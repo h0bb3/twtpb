@@ -1,173 +1,197 @@
 // Keeps the whole game in the browser, so that it can be installed and played without a network.
-// The lists and versions are written by tools/update_sw.py: run it after every change in docs/.
+// The lists are written by tools/update_sw.py: run it after every change in docs/.
 // <files>
-const SHELL = { version: '6192ec269e87', files: [
-	'icon-192.png',
-	'icon-512.png',
-	'icon.png',
-	'index.html',
-	'js/main.js',
-	'js/model/bosses.js',
-	'js/model/common.js',
-	'js/model/enemy.js',
-	'js/model/formation.js',
-	'js/model/model.js',
-	'js/model/player.js',
-	'js/store.js',
-	'js/view/audio.js',
-	'js/view/corner.js',
-	'js/view/files.js',
-	'js/view/gamecontroller.js',
-	'js/view/gameview.js',
-	'js/view/gfx.js',
-	'js/view/help.js',
-	'js/view/input.js',
-	'js/view/menu.js',
-	'js/view/savebox.js',
-	'js/view/text.js',
-	'manifest.webmanifest',
-] };
-const ASSETS = { version: '33d3c6df3e4e', files: [
-	'assets/images/ability_1.png',
-	'assets/images/ability_2.png',
-	'assets/images/ability_3.png',
-	'assets/images/ability_4.png',
-	'assets/images/brief_text_area.png',
-	'assets/images/empire_logo.png',
-	'assets/images/explosion.png',
-	'assets/images/hud.png',
-	'assets/images/merged_bg_tiles.png',
-	'assets/images/rift_cloud1.png',
-	'assets/images/rift_cloud2.png',
-	'assets/images/rift_ramp.png',
-	'assets/images/shockwave.png',
-	'assets/images/shockwave_blue.png',
-	'assets/images/sprites.png',
-	'assets/images/warning.png',
-	'assets/levels.json',
-	'assets/ships/samurai.json',
-	'assets/ships/samurai_diffuse.png',
-	'assets/ships/samurai_specular.png',
-	'assets/ships/sumo.json',
-	'assets/ships/sumo_diffuse.png',
-	'assets/ships/sumo_specular.png',
-	'assets/ships/thesvurd.json',
-	'assets/ships/thesvurd_diffuse.png',
-	'assets/ships/thesvurd_specular.png',
-	'assets/ships/transmorpher.json',
-	'assets/ships/transmorpher_diffuse.png',
-	'assets/ships/transmorpher_specular.png',
-	'assets/sounds/EnemyDamage.wav',
-	'assets/sounds/EnemyExplode.wav',
-	'assets/sounds/EnergyPickup.wav',
-	'assets/sounds/GuiClick.wav',
-	'assets/sounds/GuiHot.wav',
-	'assets/sounds/MissileFire.wav',
-	'assets/sounds/MissileHit.wav',
-	'assets/sounds/PlayerExplode.wav',
-	'assets/sounds/PlayerHit.wav',
-	'assets/sounds/PlayerShoot.wav',
-	'assets/sounds/WeaponPickup.wav',
-	'assets/sprites.json',
-	'assets/strings.json',
-] };
-const MUSIC = { version: '99142d8f5f93', files: [
-	'assets/music/Briefing.m4a',
-	'assets/music/Briefing.ogg',
-	'assets/music/Hiscore.m4a',
-	'assets/music/Hiscore.ogg',
-	'assets/music/LevelAA.m4a',
-	'assets/music/LevelAA.ogg',
-	'assets/music/LevelAB.m4a',
-	'assets/music/LevelAB.ogg',
-	'assets/music/Menu.m4a',
-	'assets/music/Menu.ogg',
-] };
+const SHELL = { version: 'aa0107109ce5ff6e', files: {
+	'icon-192.png': '7d2bfbeb3b6bc58b',
+	'icon-512.png': '3d7da0f841fb0bcc',
+	'icon.png': '6b6178dd5a65db75',
+	'index.html': '37d145de6b532656',
+	'js/main.js': '3bacb981be72a79d',
+	'js/model/bosses.js': 'f4a3ea7fb7583e42',
+	'js/model/common.js': '74d9451fd2e9864c',
+	'js/model/enemy.js': '242230c00f8d334f',
+	'js/model/formation.js': '8e738fb112db1949',
+	'js/model/model.js': '9b1419e52421a6ef',
+	'js/model/player.js': 'ae032a538885f689',
+	'js/offline.js': '40184ccd033bf730',
+	'js/store.js': 'c9d7ee83941b4b25',
+	'js/view/audio.js': '93539c9885293486',
+	'js/view/corner.js': 'e29f30c9bc4b2413',
+	'js/view/files.js': '5c6488b345dfd5ca',
+	'js/view/gamecontroller.js': 'd5e34bd05ab68552',
+	'js/view/gameview.js': '405b3fcb082988f2',
+	'js/view/gfx.js': '825d94fa2fc5ba03',
+	'js/view/help.js': '5ea92d4da8f40de6',
+	'js/view/input.js': 'b9605ef059b04713',
+	'js/view/menu.js': 'd654e9d735ba9349',
+	'js/view/savebox.js': '98c0d77c9d80bf04',
+	'js/view/text.js': '957a819db4003931',
+	'manifest.webmanifest': '40772548323c9ce4',
+} };
+const ASSETS = { version: '3d01a39c483c2335', files: {
+	'assets/images/ability_1.png': 'd5ec5f5306726bae',
+	'assets/images/ability_2.png': 'b573034d73ce6d03',
+	'assets/images/ability_3.png': '678ce7a9d2a43d98',
+	'assets/images/ability_4.png': '884655248391d58a',
+	'assets/images/brief_text_area.png': 'dac605f84cb8d657',
+	'assets/images/empire_logo.png': 'cf4a5000f087fcf4',
+	'assets/images/explosion.png': '897c2c46134bf037',
+	'assets/images/hud.png': 'ae23c4b944f57c72',
+	'assets/images/merged_bg_tiles.png': '708fb2589296ae50',
+	'assets/images/rift_cloud1.png': '823684fb76c8aae9',
+	'assets/images/rift_cloud2.png': '4a19bb58460d297b',
+	'assets/images/rift_ramp.png': 'a7ceebf0862c2085',
+	'assets/images/shockwave.png': '2b6e6530939dacc9',
+	'assets/images/shockwave_blue.png': '203d35e3e4dda760',
+	'assets/images/sprites.png': 'fa7180af6b7f60f6',
+	'assets/images/warning.png': '04987a61f1a07665',
+	'assets/levels.json': 'a86e18f1c80450cc',
+	'assets/ships/samurai.json': '322724069e4bec87',
+	'assets/ships/samurai_diffuse.png': '04313c6e5352e908',
+	'assets/ships/samurai_specular.png': '900f10723aa68fbd',
+	'assets/ships/sumo.json': '5f4b44da42e4e924',
+	'assets/ships/sumo_diffuse.png': '875cd912200eed8a',
+	'assets/ships/sumo_specular.png': '7f64d8c8356b8964',
+	'assets/ships/thesvurd.json': '174eb2256e34d359',
+	'assets/ships/thesvurd_diffuse.png': '0cec0a8d166f6f88',
+	'assets/ships/thesvurd_specular.png': '353411b2685d475b',
+	'assets/ships/transmorpher.json': '19242eb5c2aafea9',
+	'assets/ships/transmorpher_diffuse.png': 'e35d15c785f5806d',
+	'assets/ships/transmorpher_specular.png': 'f3ef10d89298c204',
+	'assets/sounds/EnemyDamage.wav': 'cb945c53b158d753',
+	'assets/sounds/EnemyExplode.wav': '4fdee5e5d936b7fa',
+	'assets/sounds/EnergyPickup.wav': '5e2c20d030460793',
+	'assets/sounds/GuiClick.wav': '2c6f86dfd18e4f04',
+	'assets/sounds/GuiHot.wav': '1d7aa8857a4e2ff3',
+	'assets/sounds/MissileFire.wav': 'ca67f477a2552224',
+	'assets/sounds/MissileHit.wav': '1e36d941154ff558',
+	'assets/sounds/PlayerExplode.wav': '56f9784c274777f3',
+	'assets/sounds/PlayerHit.wav': 'b074cf77e2f63649',
+	'assets/sounds/PlayerShoot.wav': '64ab9919933cd78a',
+	'assets/sounds/WeaponPickup.wav': '295dad41304b80f0',
+	'assets/sprites.json': '60c5d864192acd95',
+	'assets/strings.json': '28e075643e1fe464',
+} };
+const MUSIC = { version: 'df5f9f0392b7f04f', files: {
+	'assets/music/Briefing.m4a': '394734f2aa807d67',
+	'assets/music/Briefing.ogg': '89619c1fbdecd784',
+	'assets/music/Hiscore.m4a': '0461d56a4e366b29',
+	'assets/music/Hiscore.ogg': '4dae0567cbd32bfb',
+	'assets/music/LevelAA.m4a': '10a681a34d82ba39',
+	'assets/music/LevelAA.ogg': '16274b53aff259ce',
+	'assets/music/LevelAB.m4a': '292b04c13243dffb',
+	'assets/music/LevelAB.ogg': '19cc2f7aec3c0a34',
+	'assets/music/Menu.m4a': '4f430f9fb26e8b6f',
+	'assets/music/Menu.ogg': '78d6d53790ea6cb5',
+} };
 // </files>
 
 const PREFIX = 'twtpb-';	// h0bb3.github.io has other pages with caches of their own
-const PATIENCE = 4000;		// ms for a network that does not answer, when the page is kept here
+const PATIENCE = 4000;		// ms for a network that does not answer, when the same is kept here
 const GROUPS = { shell: SHELL, assets: ASSETS, music: MUSIC };
+const VERSIONS = Object.values(GROUPS).map(group => group.version);
 const cacheName = group => `${PREFIX}${group}-${GROUPS[group].version}`;
 const urlOf = name => new URL(name, registration.scope).href;
-const find = (group, name) => caches.match(urlOf(name), { cacheName: cacheName(group), ignoreVary: true });
+const groupOf = name => Object.keys(GROUPS).find(group => typeof GROUPS[group].files[name] === 'string');
+const find = name => caches.match(urlOf(name), { cacheName: cacheName(groupOf(name)), ignoreVary: true });
 
-async function read(name, options) {
-	// asks the server also about what the browser remembers, which may be from before a release
-	const response = await fetch(urlOf(name), { cache: 'no-cache', ...options });
+/** What the server has now: the browser may remember something from before a release. */
+const ask = (url, options) => fetch(url, { cache: 'no-cache', ...options });
+
+/** The same, but null if the whole of it has not come in time. */
+async function askInTime(url, options) {
+	const abort = new AbortController(), timer = setTimeout(() => abort.abort(), PATIENCE);
+	try {
+		const response = await ask(url, { signal: abort.signal, ...options });
+		if (response.type !== 'opaqueredirect') await response.clone().arrayBuffer();
+		return response;
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Keeps a file, but only as it is in the release of this sw.js: something else would stay until the next one. */
+async function keep(name) {
+	if (await find(name)) return;
+	const group = groupOf(name), response = await ask(urlOf(name));
 	if (!response.ok) throw new Error(`${name}: ${response.status}`);
+	const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+	const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+	if (!hash.startsWith(GROUPS[group].files[name])) throw new Error(`${name} is of another release`);
+	await (await caches.open(cacheName(group))).put(urlOf(name), response);
+}
+
+/** All that the game cannot start without. Fails only when nothing more is on its way. */
+async function keepAll() {
+	const jobs = await Promise.allSettled([...Object.keys(SHELL.files), ...Object.keys(ASSETS.files)].map(keep));
+	const failed = jobs.find(job => job.status === 'rejected');
+	if (failed) throw failed.reason;
+}
+
+addEventListener('install', event => event.waitUntil((async () => {
+	const before = await caches.keys();
+	try {
+		await keepAll();
+	} catch (error) {
+		const added = Object.keys(GROUPS).map(cacheName).filter(name => !before.includes(name));
+		await Promise.all(added.map(name => caches.delete(name)));
+		throw error;
+	}
+})()));
+
+addEventListener('activate', event => event.waitUntil((async () => {
+	const wanted = Object.keys(GROUPS).map(cacheName);
+	const old = (await caches.keys()).filter(name => name.startsWith(PREFIX) && !wanted.includes(name));
+	await Promise.all(old.map(name => caches.delete(name)));
+})()));
+
+// From js/offline.js, when the game has started.
+addEventListener('message', event => {
+	const { data } = event;
+	if (data === 'take over') event.waitUntil(skipWaiting());
+	else if (data === 'repair') event.waitUntil(keepAll().catch(() => {}));
+	else if (groupOf(data?.keep) === 'music') event.waitUntil(keep(data.keep).catch(() => {}));
+});
+
+// Where each page gets its files, so that it never has scripts of two releases. isKept: all from here. Else current is
+// the groups that are the same on the server as here.
+const pages = new Map();
+const pageOf = id => pages.get(id) ?? { isKept: false, current: Object.keys(GROUPS) };
+
+/** The page: from the network if it answers, so that a release is seen at once. */
+async function openPage({ request, resultingClientId }) {
+	const kept = await find('index.html');
+	if (!kept) return fetch(request);
+	const [response, script] = await Promise.all([askInTime(request.url, { redirect: 'manual' }), askInTime(urlOf('sw.js'))]);
+	if (response?.type === 'opaqueredirect') return response;
+	if (!response?.ok || !script) {
+		pages.set(resultingClientId, { isKept: true, current: Object.keys(GROUPS) });
+		return kept;
+	}
+	const versions = script.ok ? Array.from((await script.text()).matchAll(/ version: '(\w+)'/g), ([, version]) => version) : [];
+	pages.set(resultingClientId, { isKept: false, current: Object.keys(GROUPS).filter((_, i) => versions[i] === VERSIONS[i]) });
 	return response;
 }
 
-const hash = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), byte => byte.toString(16).padStart(2, '0')).join('');
+/** Chrome gives a page the scripts that it had before, without asking here, for as long as GitHub's max-age says. */
+const unremembered = ({ body, status, headers }) =>
+	new Response(body, { status, headers: { 'Content-Type': headers.get('Content-Type') ?? '', 'Cache-Control': 'no-cache' } });
 
-/** All or nothing, and only if it is exactly the release that this file belongs to: a mixture would stay until the next one. */
-async function keep(group) {
-	const { version, files } = GROUPS[group];
-	if ((await Promise.all(files.map(name => find(group, name)))).every(Boolean)) return;
-	// each is read to its end at once: Chrome lets no more requests out while there are answers that nobody reads
-	const kept = await Promise.all(files.map(async name => {
-		const response = await read(name);
-		return { line: `${name} ${await hash(await response.clone().arrayBuffer())}\n`, response };
-	}));
-	const got = await hash(new TextEncoder().encode(kept.map(({ line }) => line).join('')));
-	if (!got.startsWith(version)) throw new Error(`${group}: not the files of ${version}`);
-	const cache = await caches.open(cacheName(group));
-	await Promise.all(files.map((name, i) => cache.put(urlOf(name), kept[i].response)));
-}
-
-/** The game does without a track that does not come, and so does this. It is kept when it is next heard. */
-async function keepMusic() {
-	const cache = await caches.open(cacheName('music'));
-	await Promise.allSettled(MUSIC.files.filter(name => name.endsWith('.ogg')).map(async name => {
-		if (await find('music', name)) return;
-		await cache.put(urlOf(name), await read(name, { signal: AbortSignal.timeout(60000) }));
-	}));
-}
-
-addEventListener('install', event => {
-	skipWaiting();
-	event.waitUntil(Promise.all([keep('shell'), keep('assets')]).then(keepMusic));
-});
-
-addEventListener('activate', event => {
-	const wanted = Object.keys(GROUPS).map(cacheName);
-	event.waitUntil((async () => {
-		const old = (await caches.keys()).filter(name => name.startsWith(PREFIX) && !wanted.includes(name));
-		await Promise.all(old.map(name => caches.delete(name)));
-		await clients.claim();
-	})());
-});
-
-const fromCache = new Set();	// the pages that were opened from the cache: their scripts must be of the same release
-
-/** The page: from the network, so that a release is seen at once. */
-async function openPage({ request, resultingClientId }) {
-	const network = fetch(request), kept = await find('shell', 'index.html');
-	if (!kept) return network;
-	const response = await Promise.race([network.catch(() => null), new Promise(resolve => setTimeout(resolve, PATIENCE))]);
-	if (response && (response.ok || response.type === 'opaqueredirect')) return response;
-	fromCache.add(resultingClientId);
+async function openScript({ request, clientId }, name) {
+	const page = pageOf(clientId), kept = await find(name);
+	if (page.isKept && kept) return kept;
+	if (!page.current.includes('shell') || !kept) return ask(request.url);	// what is here is of another release
+	const response = await askInTime(request.url);
+	if (response?.ok) return response;
+	page.isKept = true;		// the same release: no need to wait for each of the others
 	return kept;
 }
 
-async function networkFirst({ request, clientId }, name) {
-	const kept = await find('shell', name);
-	if (!kept) return fetch(request);
-	if (fromCache.has(clientId)) return kept;
-	const response = await fetch(request).catch(() => null);
-	return response?.ok ? response : kept;
-}
-
-async function cacheFirst(event, group, name) {
-	const kept = await find(group, name);
-	if (kept) return kept;
-	const response = await fetch(event.request);
-	if (group === 'music' && response.status === 200) {
-		const copy = response.clone();
-		event.waitUntil(caches.open(cacheName(group)).then(cache => cache.put(urlOf(name), copy)).catch(() => {}));
-	}
-	return response;
+async function openAsset({ request, clientId }, name) {
+	const page = pageOf(clientId), isCurrent = page.isKept || page.current.includes(groupOf(name));
+	return isCurrent ? await find(name) ?? fetch(request) : ask(request.url);
 }
 
 addEventListener('fetch', event => {
@@ -175,11 +199,8 @@ addEventListener('fetch', event => {
 	if (request.method !== 'GET' || !url.startsWith(registration.scope)) return;
 	if (request.cache === 'reload' && !isPage) return;		// Try again wants the network and nothing else
 	const name = url.slice(registration.scope.length) || 'index.html';
-	if (isPage) {
-		if (name === 'index.html') event.respondWith(openPage(event));
-		return;
-	}
-	const group = Object.keys(GROUPS).find(key => GROUPS[key].files.includes(name));
-	if (group === 'shell') event.respondWith(networkFirst(event, name));
-	else if (group) event.respondWith(cacheFirst(event, group, name));
+	if (isPage ? name !== 'index.html' : !groupOf(name)) return;
+	if (isPage) event.respondWith(openPage(event));
+	else if (groupOf(name) === 'shell') event.respondWith(openScript(event, name).then(unremembered));
+	else event.respondWith(openAsset(event, name));
 });

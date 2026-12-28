@@ -36,10 +36,11 @@ Two things live here:
   and as JSON out and in.
 - `docs/assets/` is made by `tools/convert_assets.py` from the `data` folder of the original, which is not in this
   repository (Tobias has it). Do not edit the files by hand.
-- `docs/sw.js` and `docs/manifest.webmanifest` make the game installable and playable without a network. **After every change
-  in `docs/`: `python tools/update_sw.py`**, which writes the list of files and their versions in `sw.js`. It is not a build
-  step: online the game runs without it, but the copy for offline is then an old release, or none for who is new.
-  `icon-192.png` and `icon-512.png` are made from `icon.png` by `tools/make_icons.py`.
+- `docs/sw.js` (told what to do by `docs/js/offline.js`) and `docs/manifest.webmanifest` make the game installable and playable
+  without a network. **After every change in `docs/`: `python tools/update_sw.py`**, which writes the files and their hashes in
+  `sw.js`; the tests in a browser do it by themselves, so commit what they change. It is not a build step: online the game runs
+  without it, but offline it is then an old release, or none for who is new. `icon-192.png` and `icon-512.png` are made from
+  `icon.png` by `tools/make_icons.py`.
 
 ## Facts that are easy to miss
 
@@ -116,16 +117,21 @@ Two things live here:
 - A music track that did not come is read again when the browser is `online`, or once each time it is to be heard. The two level
   tracks may therefore come at different times: the late one starts at the place where the other is (`since` in `audio.js`).
 
-- `sw.js` takes page and scripts from the network first and the files in `assets/` from what is kept. What is kept of a release is
-  kept whole: `keep` checks it against the version, a hash, since GitHub's servers may give old and new files for a while after a
-  push. A script that comes from the network is therefore never put in the cache by itself. A page that was opened from the
-  cache gets its scripts from there too (`fromCache`), also when the network is only slow.
-- An asset that is changed under the same name is seen at the second visit. Give it a new name if a script needs the new one.
-- Requests with `cache: 'reload'` (Try again) pass `sw.js` by. Only the Ogg music is kept beforehand, and only if it comes; what
-  else a browser asks for (AAC in older Safari) is kept when it is read. h0bb3.github.io has other games: only caches that
-  begin with `twtpb-` are ours.
+- **`sw.js` never mixes releases.** When the page is opened it asks the server for the page and for `sw.js`, whose versions tell
+  what is the same there as here. Scripts then come from the network first, and from what is kept only if that is the same
+  release (or, when the network did not answer in 4 s, all of them from what is kept). Of a new release nothing comes from here: if a
+  script does not come, there is Try again. `assets/` come from what is kept unless they are other on the server.
+- A file is kept only if its hash is that in `sw.js`: GitHub's servers may give old and new files for a while after a push.
+- A new worker waits until a page has started the game (`keepOffline`, last in `main()`), so a release that does not start never
+  replaces the one that is kept, and no page changes worker among its scripts.
+- Music is not a part of the installation. The page tells which tracks it could play, and those are kept: Ogg, or AAC in older
+  Safari, also when they came late.
+- Requests with `cache: 'reload'` (Try again) pass `sw.js` by. h0bb3.github.io has other games: only caches that begin with
+  `twtpb-` are ours.
+- Chrome's memory cache gives a page its scripts without asking the worker for as long as `max-age` says (10 minutes on Pages), so
+  `sw.js` sends them on with `no-cache`.
 - In a worker, read each answer to its end before waiting for the others: Chrome lets no more requests out while some are
-  unread, and the installation of `sw.js` then hangs without an error.
+  unread, and the installation then hangs without an error.
 - `docs/** -text` in `.gitattributes`: with other line ends the hashes in `sw.js` would be wrong.
 
 - NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the

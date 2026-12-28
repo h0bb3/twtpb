@@ -28,6 +28,7 @@ export class Audio {
 		this.playing = {};
 		this.tracks = {};
 		this.wanted = new Set();	// the tracks that should be heard now
+		this.onTrack = () => {};	// told the file of each track that was read
 		this.isMuted = false;		// until the page is closed; the volumes of the settings stay as they are
 		if (!this.context) return;
 		this.output = this.context.createDynamicsCompressor();	// ten explosions at once must not clip
@@ -98,8 +99,10 @@ export class Audio {
 		return this.files.read(name, async (_, cache) => {
 			// Ogg Vorbis loops without a gap; older Safari only reads AAC
 			const url = `${this.base}music/${name}`;
-			const buffer = await this.load(`${url}.ogg`, cache).catch(() => this.load(`${url}.m4a`, cache));
+			let kind = 'ogg';
+			const buffer = await this.load(`${url}.ogg`, cache).catch(() => this.load(`${url}.${kind = 'm4a'}`, cache));
 			this.tracks[name] = { buffer, source: null, gain: null };
+			this.onTrack(`${name}.${kind}`);
 		}).catch(error => console.warn(error));
 	}
 

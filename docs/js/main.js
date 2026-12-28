@@ -12,6 +12,7 @@ import { Input } from './view/input.js';
 import { Main } from './view/menu.js';
 import { SaveBox } from './view/savebox.js';
 import { TextLayer } from './view/text.js';
+import { keepMusic, keepOffline } from './offline.js';
 import { DEFAULT_SETTINGS, store } from './store.js';
 
 const BASE = new URL('../assets/', import.meta.url).href;
@@ -244,13 +245,6 @@ function fit(stage, canvases) {
 	}
 }
 
-/** sw.js keeps the game for when there is no network. A browser that does not want it plays as before. */
-async function keepOffline() {
-	try {
-		if (isSecureContext && 'serviceWorker' in navigator) await navigator.serviceWorker.register(new URL('../sw.js', import.meta.url));
-	} catch { /* private window, or not allowed */ }
-}
-
 async function main() {
 	globalThis.isStarted = true;	// index.html shows Try again if this never comes
 	const stage = $('stage'), canvas = $('game'), textCanvas = $('text');
@@ -324,9 +318,9 @@ async function main() {
 			status.show('0 %');
 		}
 	}
+	audio.onTrack = keepMusic;
 	audio.loadMusic(BASE);
 	addEventListener('online', () => audio.retryMusic());
-	keepOffline();		// not before all is read: it must not compete with the loading
 
 	const gameView = new GameView(gfx, assets, settings, audio);
 	const splash = new Splash(gameView);
@@ -386,6 +380,7 @@ async function main() {
 		}
 	};
 	requestAnimationFrame(frame);
+	keepOffline();		// not before the game is there: a release that does not start must not replace what is kept
 	globalThis.twtpb = { model, controller, gameView, input, audio };	// for the tests and the curious
 }
 
