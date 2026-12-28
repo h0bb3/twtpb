@@ -52,7 +52,7 @@ class Player:
         """Of the ship to the right, in pixels a second of the game's own time, while something is held that steers it."""
         self.wait(60)
         return self.tab.evaluate("""async () => {
-            const { model } = twtpb, x = model.player.pos.x, start = model.levelTime;
+            const { model } = twtpb, x = model.player.pos.x = 400, start = model.levelTime;     // far from the edges
             await waitFrames(12);
             return (model.player.pos.x - x) / (model.levelTime - start); }""")
 
@@ -1116,6 +1116,7 @@ def save_box(p):
         tab.wait_for_function('isReading')
         if after == 'close':
             close()
+            open_box()                      # and the old one does not come into it now
         elif after == 'just closed':        # the box is told of it only a little later
             tab.evaluate("() => { document.getElementById('help').close(); return finishReading(); }")
         elif after == 'large':
@@ -1126,7 +1127,7 @@ def save_box(p):
         tab.evaluate('finishReading()')
         p.wait()
         p.expect('model.unlockedLevels', 7)
-        if 'close' in after:
+        if after == 'just closed':
             open_box()
     load({**ok, 'unlockedLevels': 9, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]})
 
@@ -2053,7 +2054,8 @@ def hidden(p):
 
     # refused: the game goes on, and does not ask all the time
     p.press('Escape')
-    asked = p.tab.evaluate('{ wake.isRefused = true; wake.asked; }')
+    # (its 10 s stand still from here: on a busy machine they could pass)
+    asked = p.tab.evaluate('{ globalThis.frozen = performance.now(); performance.now = () => frozen; wake.isRefused = true; wake.asked; }')
     p.press('Escape')
     p.is_state('Playing')
     is_held(0)
@@ -2066,7 +2068,7 @@ def hidden(p):
     # the browser lets go of it by itself: it is asked again, but not at once
     p.tab.evaluate('{ wake.lock.release(); }')
     is_held(0)
-    p.tab.evaluate('{ const now = performance.now.bind(performance); performance.now = () => now() + 10000; }')
+    p.tab.evaluate('{ frozen += 10000; }')
     is_held(1)
     p.die()
     p.is_state('WaitingForName')
