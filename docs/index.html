@@ -75,8 +75,18 @@
 		padding: 10px 24px; cursor: pointer;
 		font: bold 14px Verdana, sans-serif; color: #fff; background: #0c1a2c; border: 1px solid #4f6f9d;
 	}
+	#help button:disabled { opacity: .45; cursor: default; }
 	#help form button { display: block; margin: 14px auto 0; }
-	#save { margin-top: 14px; border-top: 1px solid #4f6f9d80; }
+	#shot {
+		margin-top: 14px; padding-top: 12px; border-top: 1px solid #4f6f9d80;
+		display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+	}
+	#shot button { padding: 8px 14px; font-size: 13px; }
+	#shot .shot-status { margin: 0; color: #9fe0a8; overflow-wrap: anywhere; }
+	#shot .shot-status.error { color: #ffb08a; }
+	#shot .shot-status.muted { color: #9ab; }
+	#shot .shot-status:empty { display: none; }
+	#save { margin-top: 12px; border-top: 1px solid #4f6f9d80; }
 	#save summary { padding: 10px 0; cursor: pointer; font-weight: bold; color: #8fb4e8; }
 	#save p { margin: 0 0 10px; }
 	#save .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
@@ -120,6 +130,10 @@
 	<div class="box">
 		<h2 id="help-title">Controls</h2>
 		<div class="controls"></div>
+		<div id="shot">
+			<button type="button" class="shot-save">Save screenshot (PNG)</button>
+			<p class="shot-status" role="status" aria-live="polite"></p>
+		</div>
 		<details id="save">
 			<summary>Progress &amp; scores</summary>
 			<p>Unlocked levels, settings and highscores are kept in this browser only. Take them to another one as a file or a text.</p>

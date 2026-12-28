@@ -5,6 +5,13 @@ import { Input } from './input.js';
 const ABILITIES = ['Rapid Fire', 'Regeneration', 'Time Warp', 'Missiles'];
 const SETS = ['SetRapidFire', 'SetRegeneration', 'SetTimeWarp', 'SetMissiles'];
 
+function screenshotName(date = new Date()) {
+	const pad = n => String(n).padStart(2, '0');
+	const day = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+	const time = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+	return `twtpb-${day}-${time}.png`;
+}
+
 /** [heading, [what to press, what it does][]], with the controls as they are set now; on a touch screen that first. */
 function sections(input, settings, canFullscreen) {
 	const key = name => Input.keyName(settings[`kbd${name}`]), pad = name => input.padHelpName(settings[`pad${name}`]);
@@ -52,16 +59,25 @@ function fill(list, parts) {
 
 /**
  * The button and the box. Nothing that is pressed while the box is open reaches the game (input.isCovered).
- * core: {input, settings, canFullscreen, saveBox, open()}; open() is told before the box is shown, and pauses the game.
+ * core: {input, settings, canFullscreen, saveBox, screenshot, open()}; open() is told before the box is shown, and pauses the game.
  */
 export class Help {
 	constructor(button, dialog, stage, core) {
 		Object.assign(this, core, { button, dialog, stage });
 		this.isPlaying = false;
+		this.isSaving = false;
+		this.saving = null;
+		this.shotButton = dialog.querySelector('.shot-save');
+		this.shotStatus = dialog.querySelector('.shot-status');
 		button.hidden = false;
 		listenToButton(button, this.input, () => this.show());
 		keepFromGame(dialog, this.input);
-		dialog.addEventListener('close', () => this.saveBox.reset());
+		this.shotButton.addEventListener('click', () => this.saveScreenshot());
+		dialog.addEventListener('close', () => {
+			this.saveBox.reset();
+			this.saving = null;
+			this.sayShot('');
+		});
 		// a click beside the box closes it; one that began inside it, as when a text is marked, does not
 		let isBeside = false;
 		dialog.addEventListener('pointerdown', e => { isBeside = e.target === dialog; });
@@ -84,9 +100,54 @@ export class Help {
 		this.dialog.querySelector('.box').scrollTop = 0;
 	}
 
-	/** The controls as they are set now. */
+	/** The controls as they are set now, and whether a screenshot can be taken. */
 	refresh() {
 		fill(this.dialog.querySelector('.controls'), sections(this.input, this.settings, this.canFullscreen));
+		this.refreshShot();
+	}
+
+	sayShot(text, kind = '') {
+		this.shotStatus.textContent = text;
+		this.shotStatus.classList.toggle('error', kind === 'error');
+		this.shotStatus.classList.toggle('muted', kind === 'muted');
+	}
+
+	refreshShot() {
+		const reason = this.screenshot?.reason() ?? null;
+		this.shotButton.disabled = Boolean(reason);
+		if (this.isSaving) return;
+		if (reason) this.sayShot(reason, 'muted');
+		else if (this.shotStatus.classList.contains('muted')) this.sayShot('');
+	}
+
+	async saveScreenshot() {
+		if (this.isSaving) return;
+		if (this.screenshot?.reason()) {
+			this.refreshShot();
+			return;
+		}
+		this.isSaving = true;
+		this.shotButton.setAttribute('aria-busy', 'true');
+		const saving = this.saving = {};
+		let blob = null;
+		try {
+			blob = await this.screenshot.capture();
+		} finally {
+			this.isSaving = false;
+			this.shotButton.removeAttribute('aria-busy');
+			this.refreshShot();
+		}
+		if (!blob) {
+			if (saving === this.saving && this.isOpen && !this.screenshot?.reason()) {
+				this.sayShot('The screenshot could not be saved.', 'error');
+			}
+			return;
+		}
+		const name = screenshotName();
+		const url = URL.createObjectURL(blob);
+		Object.assign(document.createElement('a'), { href: url, download: name }).click();
+		setTimeout(() => URL.revokeObjectURL(url), 60000);	// some browsers ask first, and read it then
+		if (saving === this.saving && this.isOpen) this.sayShot(`Saved as ${name}.`);
 	}
 
 	/** To be told every frame: the button is faint while playing, and gone if it would be on the picture then. */

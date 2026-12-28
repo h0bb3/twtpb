@@ -251,7 +251,30 @@ export class GameController {
 
 	// ---- the picture ----
 
-	draw(dt) {
+	/**
+	 * Redraws the current picture without advancing time or reading input, for saving a screenshot.
+	 * When paused at the root pause menu of a game, hidePauseMenu draws the gameplay HUD instead of the pause overlay.
+	 */
+	drawStill(hidePauseMenu = true) {
+		const { input } = this.core;
+		const quiet = Object.assign(Object.create(input), {
+			hasMouseMoved: false, wheel: 0, text: '', padButton: -1, padButtonPressed: -1,
+			isUp: () => false, isDownwards: () => false, isLeft: () => false, isRight: () => false,
+			isDown: () => false, isPressed: () => false, isClicked: () => false,
+			firstPressed: () => null, firstPadAxis: () => -1, isConfirming: () => false, confirmKey: () => null,
+		});
+		const oldMenuInput = this.menu.input;
+		this.core.input = this.menu.input = quiet;
+		try {
+			this.draw(0, { isStill: true, hidePauseMenu });
+			this.core.gameView.gfx.endFrame();
+		} finally {
+			this.core.input = input;
+			this.menu.input = oldMenuInput;
+		}
+	}
+
+	draw(dt, { isStill = false, hidePauseMenu = false } = {}) {
 		const { gameView: view, gfx } = { ...this.core, gfx: this.core.gameView.gfx }, { model, time } = this, { player, boss } = model;
 		const state = model.getState();
 		gfx.startFrame();
@@ -272,22 +295,27 @@ export class GameController {
 		view.missileTrails(model.missiles, time, dt);
 		view.particles(time);
 
-		if (model.isPaused || state === State.Starting) this.doMenu(dt);
-		else if (state === State.Playing) this.drawPlaying(dt);
-		else if (state === State.WaitingForNextLevel) this.doBriefing();
-		else if (state === State.WaitingForName) this.doName();
-		else if (state === State.GameOver) this.doGameOver();
-		else if (state === State.GameCompleted) this.doEpilogue(dt);
-		if (state !== State.WaitingForName) this.core.nameField.hide();
-		if (state !== State.GameCompleted) {
-			this.epilogueY = 610;
-			this.epilogueButton.reset();
+		const isGameStill = isStill && hidePauseMenu && model.isPaused && state === State.Playing && this.menu.main === Main.None;
+		if (!isGameStill && (model.isPaused || state === State.Starting)) this.doMenu(dt, isStill);
+		else if (state === State.Playing) this.drawPlaying(dt, isStill);
+		else if (state === State.WaitingForNextLevel) this.doBriefing(isStill);
+		else if (state === State.WaitingForName) this.doName(isStill);
+		else if (state === State.GameOver) this.doGameOver(isStill);
+		else if (state === State.GameCompleted) this.doEpilogue(dt, isStill);
+		if (!isStill) {
+			if (state !== State.WaitingForName) this.core.nameField.hide();
+			if (state !== State.GameCompleted) {
+				this.epilogueY = 610;
+				this.epilogueButton.reset();
+			}
 		}
 	}
 
-	doMenu(dt) {
+	doMenu(dt, isStill = false) {
 		const { menu, model } = this;
-		switch (menu.update(dt, model)) {
+		const action = menu.update(dt, model, isStill);
+		if (isStill) return;
+		switch (action) {
 			case 'start':
 				model.startGame(menu.level, menu.difficulty);
 				this.ability = model.player.ability;
@@ -299,7 +327,7 @@ export class GameController {
 		}
 	}
 
-	drawPlaying(dt) {
+	drawPlaying(dt, isStill = false) {
 		const { gameView: view, input } = this.core, { model, time } = this, { player, boss, bossTimer } = model;
 		const isActive = player.isActive(model.levelTime), max = 300;
 		const follow = (now, goal) => now + (Math.trunc(goal * max) - now) * Math.min(dt * 10, 1);
@@ -316,21 +344,21 @@ export class GameController {
 		}
 		view.hud(player);
 		view.abilityIcons(player, time, this.abilityChangedTime, model.getLoopedLevelIx());
-		if (input.usesTouch) {
+		if (input.usesTouch && !isStill) {
 			const { x, y, w, h } = PAUSE_BUTTON, grey = [90, 110, 130];
 			for (const left of [x + 5, x + w - 12]) view.leftRightBar(left, y + 4, left + 7, y + h - 4, grey, grey);
 		}
 	}
 
-	doBriefing() {
+	doBriefing(isStill = false) {
 		if (!this.isShowingBriefing()) return;
 		const { gameView: view, text, strings, input } = this.core, { model, time } = this;
 		view.briefingBackground(time);
-		const isPressed = input.isConfirming() || input.isDown('Enter');
+		const isPressed = !isStill && (input.isConfirming() || input.isDown('Enter'));
 
 		if (model.levelIx < 3 && model.loopCount === 0 && this.showAbility) {
 			const name = ABILITY_NAMES[model.levelIx + 1];
-			if (this.briefingButton.update(isPressed)) {
+			if (!isStill && this.briefingButton.update(isPressed)) {
 				this.showAbility = false;
 				this.startLevelTime = time;
 			}
@@ -345,7 +373,7 @@ export class GameController {
 		const count = Math.trunc((time - this.startLevelTime) / 0.025);
 		text.headline(strings.MESSAGE_HEADLINE, 0, 150, WIDTH, 0, CENTER);
 		text.label(message.slice(0, count), 20, 0, WIDTH - 40, HEIGHT, { ...MIDDLE, wrap: true });
-		if (this.briefingButton.update(isPressed)) {
+		if (!isStill && this.briefingButton.update(isPressed)) {
 			if (count < message.length) {
 				this.startLevelTime = -Infinity;	// all of it at once
 			} else {
@@ -364,19 +392,22 @@ export class GameController {
 		});
 	}
 
-	doName() {
+	doName(isStill = false) {
 		const { gameView: view, text, strings, input, scores, nameField } = this.core, { model, menu } = this;
 		view.staticBackground(this.time);
-		if (input.usesTouch || nameField.isShown) {		// also when a mouse has been used since
-			nameField.show(this.playerName);
-			this.playerName = nameField.value;
-		} else {
-			this.playerName += input.text.replace(/[^A-Za-z0-9]/g, '');
-			if (input.isPressed('Backspace')) this.playerName = this.playerName.slice(0, -1);
+		if (!isStill) {
+			if (input.usesTouch || nameField.isShown) {		// also when a mouse has been used since
+				nameField.show(this.playerName);
+				this.playerName = nameField.value;
+			} else {
+				this.playerName += input.text.replace(/[^A-Za-z0-9]/g, '');
+				if (input.isPressed('Backspace')) this.playerName = this.playerName.slice(0, -1);
+			}
+			this.playerName = this.playerName.slice(0, 32);
 		}
-		this.playerName = this.playerName.slice(0, 32);
 		view.score(model.player.score, WIDTH / 2, 300 - 64, 32);
 		text.label(strings.HIGHSCORE.replace('%s', this.playerName), 10, 10, WIDTH - 10, HEIGHT - 10, MIDDLE);
+		if (isStill) return;
 
 		if (nameField.takeCancel()) {
 			this.cancelName();
@@ -393,18 +424,20 @@ export class GameController {
 		}
 	}
 
-	doGameOver() {
+	doGameOver(isStill = false) {
 		const { text, strings, input } = this.core, { model } = this;
-		const isClicked = this.gameOverButton.update(input.isConfirming());
 		text.label(strings.GAME_OVER.replace('%i', model.player.score), 0, 0, WIDTH, HEIGHT, MIDDLE);
+		if (isStill) return;
+		const isClicked = this.gameOverButton.update(input.isConfirming());
 		model.playerInput(0, 0, isClicked, false, this.ability);
 	}
 
-	doEpilogue(dt) {
+	doEpilogue(dt, isStill = false) {
 		const { text, strings, input } = this.core, y = this.epilogueY;
 		text.headline(strings.EPILOGUE_HEADLINE, 100, y, WIDTH - 200, 0, CENTER);
 		const height = text.label(strings.EPILOGUE_TEXT, 100, y + 30, WIDTH - 200, 0, { ...CENTER, wrap: true });
 		const end = this.menu.drawCredits(y + 30 + height + EPILOGUE_GAP, this.time);
+		if (isStill) return;
 		this.epilogueY -= dt * 20;
 		if (end < 0) this.epilogueY = 610;
 		if (this.epilogueButton.update(input.isConfirming())) this.model.endGame();
