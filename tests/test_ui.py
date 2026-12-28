@@ -1066,16 +1066,26 @@ def save_box(p):
 
     # a file that is slow to read does not come after what was loaded since, nor when the box is closed
     slow = json.dumps({**ok, 'unlockedLevels': 2, 'scores': []}).encode()
-    for is_closed in (False, True):
+    for after in ('load', 'large', 'close'):
         tab.evaluate("() => { const real = Blob.prototype.text; Blob.prototype.text = async function () { await new Promise(r => setTimeout(r, 900)); Blob.prototype.text = real; return real.call(this); }; }")
         box.locator('input[type=file]').set_input_files({'name': 'slow.json', 'mimeType': 'application/json', 'buffer': slow})
-        if is_closed:
+        if after == 'close':
             close()
+        elif after == 'large':
+            box.locator('input[type=file]').set_input_files({'name': 'large.json', 'mimeType': 'application/json', 'buffer': b' ' * 1000001})
+            p.wait()
+            assert 'too large' in status.inner_text(), status.inner_text()
         else:
             load({**ok, 'unlockedLevels': 9, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]})
         p.wait(1200)
         p.expect('model.unlockedLevels', 9)
     open_box()
+
+    # every key that the menu can bind is one that a save can have
+    keys = ['MediaPlayPause', 'AudioVolumeDown', 'NumpadParenLeft', 'IntlBackslash', 'LaunchApp1', 'Digit7', 'Mouse4']
+    got = tab.evaluate("""async keys => { const { parseImport } = await import('./js/store.js');
+        return keys.map(kbdFire => parseImport(JSON.stringify({ version: 1, unlockedLevels: 0, settings: { kbdFire }, scores: [] })).data.settings.kbdFire); }""", keys)
+    assert got == keys, got
 
     # Copy gives the same as Load takes; without the clipboard the text is in the box
     if not is_touch:

@@ -20,13 +20,14 @@ export class SaveBox {
 			const [chosen] = file.files;
 			if (!chosen) return;
 			file.value = '';	// the same one can be chosen again
+			const reading = this.reading = {};		// and not one that was chosen before
 			if (chosen.size > MAX_SIZE) {
 				this.say('This file is too large to be a save.', true);
 				return;
 			}
-			const reading = this.reading = {};
 			const text = await chosen.text().catch(() => null);
-			if (reading !== this.reading) return;	// something else was loaded meanwhile, or the box was closed
+			// something else was loaded meanwhile, or the box was closed (reset() comes a little after that)
+			if (reading !== this.reading || !details.closest('dialog').open) return;
 			if (text === null) this.say('The file could not be read.', true);
 			else this.load(text);
 		});

@@ -59,11 +59,12 @@ export function exportData() {
 
 // what the menu can bind: a KeyboardEvent.code, or a button of the mouse. F1-F12 and the Windows key are the browser's.
 const KEYS = new RegExp(`^(${[
-	'Key[A-Z]', 'Digit\\d', 'Numpad(\\d|Add|Subtract|Multiply|Divide|Decimal|Comma|Enter|Equal)', 'NumLock',
+	'Key[A-Z]', 'Digit\\d', 'Numpad[A-Z0-9][A-Za-z]*', 'NumLock',
 	'Arrow(Left|Right|Up|Down)', '(Control|Shift|Alt)(Left|Right)', 'Space', 'Tab', 'Backspace', 'CapsLock', 'ContextMenu',
 	'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'PrintScreen', 'ScrollLock', 'Pause',
 	'Backquote', 'Minus', 'Equal', 'Bracket(Left|Right)', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash',
 	'Intl(Backslash|Ro|Yen)', 'Lang[1-5]', 'Convert', 'NonConvert', 'KanaMode', 'Mouse[1-5]',
+	'(Audio|Browser|Launch|Media)[A-Z][A-Za-z0-9]*', 'Eject', 'Help', 'Undo', 'Again', 'Cut', 'Copy', 'Paste', 'Find', 'Open', 'Props', 'Select',
 ].join('|')})$`);
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
