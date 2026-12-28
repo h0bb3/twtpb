@@ -34,9 +34,10 @@ def until(tab, is_true):
 
 
 def kept(tab):
-    """What is in the caches: {cache: [file]}."""
-    return tab.evaluate("""async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async name =>
+    """What is in the caches: {cache: [file]}. Not the empty ones: open() makes one again that was just taken away."""
+    found = tab.evaluate("""async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async name =>
         [name, (await (await caches.open(name)).keys()).map(request => request.url.replace(/^.*?:\\d+\\//, ''))])))""")
+    return {name: files for name, files in found.items() if files}
 
 
 def music(tab):
@@ -153,7 +154,7 @@ def offline(tab, base):
 def release(tab, base):
     """A new release is seen at the next visit, also when the browser remembers the old, and only its files are kept."""
     visit(tab)
-    tab.evaluate("caches.open('another-game')")
+    tab.evaluate("caches.open('another-game').then(cache => cache.put('/its-file', new Response('')))")
     old = kept(tab)
     Handler.replaced['store.js'] = new_store(1)     # and update_sw.py was forgotten
     tab.reload()
@@ -273,7 +274,7 @@ def two_tabs(tab, base):
     tab.reload()
     is_release(tab, 5)
     until(tab, lambda: tab.evaluate('navigator.serviceWorker.getRegistration().then(r => Boolean(r.waiting))'))
-    tab.wait_for_timeout(1000)
+    tab.wait_for_timeout(6000)      # the page asks again after 5 s
     assert kept(tab).keys() >= old.keys(), 'taken over'
     until(tab, lambda: len(music(tab)) == 2 * len(MUSIC))   # that of the release that waits is kept as well
     # all are closed: now it takes over by itself, with its music

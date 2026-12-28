@@ -124,6 +124,8 @@ Two things live here:
 - A file is kept only if its hash is that in `sw.js`: GitHub's servers may give old and new files for a while after a push.
 - A new worker takes over when a page has started the game (`keepOffline`, last in `main()`) and there is no other page, or else
   when all are closed, as browsers do. A release that does not start may thus replace the good one that is kept.
+- `keepOffline` asks for a new release itself (`update()`): `register()` does not, and Chrome alone may take minutes on a busy machine.
+  After a reload the page before it may still be counted as another, so taking over is asked for again every 5 s.
 - Music is not a part of the installation. The page tells which tracks it could play, and those are kept: Ogg, or AAC in older
   Safari, also when they came late. It tells a worker that waits too.
 - Requests with `cache: 'reload'` (Try again) pass `sw.js` by. h0bb3.github.io has other games: only caches that begin with

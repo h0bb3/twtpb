@@ -6,14 +6,22 @@ export async function keepOffline() {
 		if (!isSecureContext || !('serviceWorker' in navigator)) return;
 		const registration = await navigator.serviceWorker.register(new URL('../sw.js', import.meta.url));
 		const watch = worker => worker?.addEventListener('statechange', letIn);
+		let timer = 0;
+		const takeOver = () => {
+			clearTimeout(timer);
+			if (!registration.waiting) return;
+			registration.waiting.postMessage('take over');
+			timer = setTimeout(takeOver, 5000);		// it says no while there is another page, also the one before a reload
+		};
 		const letIn = () => {
 			tellTracks();	// the old worker's music goes away with it
-			registration.waiting?.postMessage('take over');
+			takeOver();
 		};
 		registration.addEventListener('updatefound', () => watch(registration.installing));
 		watch(registration.installing);
 		letIn();
-		if (!registration.installing && !registration.waiting) registration.active?.postMessage('repair');	// else it is on its way out
+		registration.active?.postMessage('repair');
+		await registration.update();	// the browser does it too, but on a busy machine it can be long
 	} catch { /* private window, or not allowed */ }
 }
 
