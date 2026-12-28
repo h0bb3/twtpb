@@ -1,11 +1,11 @@
 // Keeps the whole game in the browser, so that it can be installed and played without a network.
 // The lists are written by tools/update_sw.py: run it after every change in docs/.
 // <files>
-const SHELL = { version: '6880b6665ec60360', files: {
+const SHELL = { version: '6b7bd8e1bc551d5c', files: {
 	'icon-192.png': '7d2bfbeb3b6bc58b',
 	'icon-512.png': '3d7da0f841fb0bcc',
 	'icon.png': '6b6178dd5a65db75',
-	'index.html': 'd71d7996bfc3f054',
+	'index.html': '1ae47a2819b64704',
 	'js/main.js': '3bacb981be72a79d',
 	'js/model/bosses.js': 'f4a3ea7fb7583e42',
 	'js/model/common.js': '74d9451fd2e9864c',

@@ -24,6 +24,10 @@ Two things live here:
 - The gamepad is laid out as in the original (right stick, X Y B A for the abilities); the left stick works as well.
 - The random numbers of the rules start from the clock, as in the original. Tests give their own seed.
 - The folder is `docs/` and not `web/` because Pages can only serve the root or `/docs` of a branch.
+- Visits are counted by GoatCounter (since 2026-12-28, t1442: Tobias wants visits as a basis for what to work on): the last tag in
+  `<head>` of `docs/index.html`. No cookies, no personal tracking, a fixed path (`/twtpb/`), a version pinned with `integrity`,
+  and nothing from localhost. It is the only thing from another site; without a network the game does not miss it. The tests stop
+  the request (`browser.py`).
 - Publishing: this is Tobias' own project. Whoever works on it publishes (merge, push, Pages) without asking each time,
   as he has decided for his own projects (circus memory m100).
 

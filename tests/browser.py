@@ -69,6 +69,11 @@ class Server(ThreadingHTTPServer):
         pass    # Chrome closed the page while a file was on its way
 
 
+# Tests do not need the network of the visit counter. Not tab.route(): it turns off Chrome's cache, and sw.js then lets every
+# request by, so nothing works offline.
+NO_COUNTER = '--host-resolver-rules=MAP gc.zgo.at ~NOTFOUND'
+
+
 @contextmanager
 def page(path='index.html', headless=True, args=(), before=None, **context_options):
     """Yields (page, problems): problems collects script errors and console errors. before(page) comes before it is opened.
@@ -78,10 +83,11 @@ def page(path='index.html', headless=True, args=(), before=None, **context_optio
     problems = []
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(channel='chrome', headless=headless, args=list(args))
+            browser = p.chromium.launch(channel='chrome', headless=headless, args=[NO_COUNTER, *args])
             tab = browser.new_context(**{'service_workers': 'block', **context_options}).new_page()
             tab.on('pageerror', lambda e: problems.append(f'{e.name}: {e.message}\n{e.stack}'))
-            tab.on('console', lambda m: problems.append(m.text) if m.type == 'error' and 'favicon' not in m.location.get('url', '') else None)
+            tab.on('console', lambda m: problems.append(m.text) if m.type == 'error'
+                   and not any(name in m.location.get('url', '') for name in ('favicon', 'gc.zgo.at')) else None)
             if before:
                 before(tab)
             tab.goto(f'http://127.0.0.1:{server.server_port}/{path}')
