@@ -154,6 +154,11 @@ Python 3 with `playwright`, `pillow` and `numpy`, and Chrome. Run all of them be
     python tests/test_flicker.py [args]     # one moment drawn 150 times; args go to Chrome
     python tests/shots.py <folder> [name]   # pictures of every level and boss, to look at
 
+In `test_ui.py` the time of the game goes by its frames (`CLOCK`), and `Player.wait` waits for those too, so a busy machine makes
+the tests slow and not red. The splash nearly stands still until a test presses something. For what the browser does in its own time
+there is `Player.until`; do not add a longer wait instead. A ship that was just lost takes no input for 3 s: make it invulnerable
+in a test that steers for long.
+
 All but `test_pwa.py` run without the service worker (`browser.py`): it asks for files of its own, and they count requests.
 
 To play it here: `python -m http.server -d docs` and open http://localhost:8000.

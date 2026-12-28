@@ -3,7 +3,9 @@
     python tests/test_ui.py [folder for pictures]
 """
 import json
+import math
 import sys
+import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -11,6 +13,26 @@ from pathlib import Path
 from browser import DOCS, Handler, page, wait_for_game
 
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+
+
+# On Linux the graphics card too: without this Chrome draws with the processor, which makes the tests wait for each other
+CHROME = ['--use-angle=d3d11'] if sys.platform == 'win32' else ['--ignore-gpu-blocklist', '--enable-gpu']
+
+# The time of the game goes by its frames, 1/60 s for each at most, so that a slow machine makes it slow and not jumpy. And the
+# splash (the menu has had no time) nearly stands still, but still sees what is pressed: it is over when the test wants it.
+CLOCK = """{
+    const real = requestAnimationFrame.bind(globalThis), times = new WeakMap();     // the loop is the callback that comes again
+    globalThis.requestAnimationFrame = callback => real(now => {
+        const last = times.get(callback), isSplash = globalThis.twtpb?.controller.menu.time === 0;
+        const time = last ? last.time + Math.min(now - last.now, isSplash ? 3 : 1000 / 60) : performance.now();
+        times.set(callback, { now, time });
+        callback(time);
+    });
+    globalThis.waitFrames = count => new Promise(resolve => {
+        const next = () => { if (count-- <= 0) resolve(); else real(next); };
+        next();
+    });
+}"""
 
 
 class Player:
@@ -22,7 +44,16 @@ class Player:
             wait_for_game(tab)
 
     def wait(self, ms=150):
+        """That long for the browser, and also for the game (CLOCK)."""
         self.tab.wait_for_timeout(ms)
+        self.tab.evaluate('count => waitFrames(count)', math.ceil(ms * 0.06) + 1)
+
+    def until(self, is_true, what):
+        """For what the browser does in its own time."""
+        end = time.monotonic() + 20
+        while not is_true():
+            assert time.monotonic() < end, f'{self.prefix}: {what}'
+            self.tab.wait_for_timeout(50)
 
     def shot(self, name):
         if SHOTS:
@@ -68,7 +99,7 @@ class Player:
 
     def die(self):
         """Loses all lives, with some points."""
-        self.ask('{ model.player.score = 12300; model.player.life = 0; controller.briefingButton.reset(); }')
+        self.ask('{ model.player.score = 12300; model.player.life = 0; delete model.player.damage; controller.briefingButton.reset(); }')
         for _ in range(40):
             self.ask('{ if (model.getState() === "Playing") { model.player.shield = 0; model.player.damage(1e9, model.levelTime); } }')
             self.wait(100)
@@ -454,12 +485,13 @@ def keyboard(p):
     p.is_state('WaitingForNextLevel')
     p.press('Space'); p.press('Space'); p.press('Space')
     p.is_state('Playing')
-    before = p.ask('model.player.pos.x')
+    before, start = p.ask('[model.player.pos.x, model.levelTime]')
     p.tab.keyboard.down('j')
-    p.wait(400)
+    p.wait(250)
+    after, end = p.ask('[model.player.pos.x, model.levelTime]')
     p.tab.keyboard.up('j')
-    moved = p.ask('model.player.pos.x') - before
-    assert -250 < moved < -60, f'the key moved the ship {moved}'
+    speed = (after - before) / (end - start)
+    assert after < before - 40 and -650 < speed < -150, f'the key moved the ship {after - before}, {speed} a second'
     # the next level's briefing, with the new ability
     p.ask('{ model.player.score = 100; }')
 
@@ -997,7 +1029,7 @@ def save_box(p):
     save = {'version': 1, 'unlockedLevels': 5, 'extra': 1, 'scores': [{'name': 'Low', 'score': 100}, {'name': '<b>To p!</b>', 'score': 9000, 'x': 1}],
             'settings': {'musicVolume': 0.25, 'soundVolume': 7, 'kbdFire': 'KeyJ', 'kbdUp': 'Escape', 'kbdNext': 'F8', 'kbdPrev': 'Mouse9', 'kbdDown': 'Bogus', 'kbdAbility': 'Mouse2', 'padFire': 'x', 'levelOfDetail': 1.5, 'evil': 1}}
     box.locator('input[type=file]').set_input_files({'name': 'a.json', 'mimeType': 'application/json', 'buffer': json.dumps(save).encode()})
-    p.wait(300)
+    p.until(lambda: status.inner_text(), 'the file was not read')
     assert status.inner_text() == 'Loaded: 6 levels unlocked, 2 scores.', status.inner_text()
     p.shot('loaded')
     settings = {**first['settings'], 'musicVolume': 0.25, 'soundVolume': 1, 'kbdFire': 'KeyJ', 'kbdAbility': 'Mouse2'}
@@ -1067,17 +1099,27 @@ def save_box(p):
     # a file that is slow to read does not come after what was loaded since, nor when the box is closed
     slow = json.dumps({**ok, 'unlockedLevels': 2, 'scores': []}).encode()
     for after in ('load', 'large', 'close'):
-        tab.evaluate("() => { const real = Blob.prototype.text; Blob.prototype.text = async function () { await new Promise(r => setTimeout(r, 900)); Blob.prototype.text = real; return real.call(this); }; }")
+        # it is being read until finishReading() is called, which tells when the game has got it
+        tab.evaluate("""() => { const real = Blob.prototype.text;
+            globalThis.isReading = false;
+            Blob.prototype.text = function () {
+                Blob.prototype.text = real;
+                globalThis.isReading = true;
+                const reading = new Promise(resolve => { globalThis.release = resolve; }).then(() => real.call(this));
+                globalThis.finishReading = () => { release(); return reading.then(() => {}); };
+                return reading;
+            }; }""")
         box.locator('input[type=file]').set_input_files({'name': 'slow.json', 'mimeType': 'application/json', 'buffer': slow})
+        tab.wait_for_function('isReading')
         if after == 'close':
             close()
         elif after == 'large':
             box.locator('input[type=file]').set_input_files({'name': 'large.json', 'mimeType': 'application/json', 'buffer': b' ' * 1000001})
-            p.wait()
-            assert 'too large' in status.inner_text(), status.inner_text()
+            p.until(lambda: 'too large' in status.inner_text(), 'nothing is said of the large file')
         else:
             load({**ok, 'unlockedLevels': 9, 'scores': [{'name': f'N{i}', 'score': i + 1} for i in range(130)]})
-        p.wait(1200)
+        tab.evaluate('finishReading()')
+        p.wait()
         p.expect('model.unlockedLevels', 9)
     open_box()
 
@@ -1365,6 +1407,7 @@ def touch(p):
     p.shot('briefing')
     p.tap(400, 300); p.tap(400, 300); p.tap(400, 300)
     p.is_state('Playing')
+    p.ask('{ model.player.damage = () => true; }')      # a ship that was just lost takes no ability
     p.shot('playing')
     cdp = p.tab.context.new_cdp_session(p.tab)
     x, y = p.at(400, 580)	# also below the picture
@@ -2186,7 +2229,11 @@ PEOPLE = {
 
 def run(name):
     play, options = PEOPLE[name]
-    with page(args=['--use-angle=d3d11'], before=EARLY.get(name), **options) as (tab, problems):
+    def before(tab):
+        tab.add_init_script(CLOCK)
+        EARLY.get(name, lambda tab: None)(tab)
+
+    with page(args=CHROME, before=before, **options) as (tab, problems):
         try:
             play(Player(tab, name, is_loaded=name not in EARLY or name.startswith('music') or name == 'hidden'))
         except Exception as error:
