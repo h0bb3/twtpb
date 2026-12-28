@@ -125,7 +125,7 @@ Two things live here:
 - A new worker takes over when a page has started the game (`keepOffline`, last in `main()`) and there is no other page, or else
   when all are closed, as browsers do. A release that does not start may thus replace the good one that is kept.
 - Music is not a part of the installation. The page tells which tracks it could play, and those are kept: Ogg, or AAC in older
-  Safari, also when they came late. It tells the new worker too, when one takes over.
+  Safari, also when they came late. It tells a worker that waits too.
 - Requests with `cache: 'reload'` (Try again) pass `sw.js` by. h0bb3.github.io has other games: only caches that begin with
   `twtpb-` are ours.
 - Chrome's memory cache gives a page its scripts without asking the worker for as long as `max-age` says (10 minutes on Pages), so
@@ -137,6 +137,9 @@ Two things live here:
 - NVIDIA's OpenGL (Chrome on Linux) dropped whole layers from two frames of three with `antialias: true`: the rift, the
   glow, the icons. `canAntialias` in `gfx.js` turns it off there only; Direct3D, Vulkan and Intel draw every frame right.
   A picture of one frame does not show it: `tests/test_flicker.py` draws the same moment 150 times.
+
+- Known and left: while GitHub still gives old files with status 200 after a push, a page may get scripts of two releases from the
+  network, as without `sw.js`. Refusing them by their hash would stop the game for all if `update_sw.py` was forgotten.
 
 ## Tests
 

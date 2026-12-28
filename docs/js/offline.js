@@ -6,11 +6,13 @@ export async function keepOffline() {
 		if (!isSecureContext || !('serviceWorker' in navigator)) return;
 		const registration = await navigator.serviceWorker.register(new URL('../sw.js', import.meta.url));
 		const watch = worker => worker?.addEventListener('statechange', letIn);
-		const letIn = () => registration.waiting?.postMessage('take over');
+		const letIn = () => {
+			tellTracks();	// the old worker's music goes away with it
+			registration.waiting?.postMessage('take over');
+		};
 		registration.addEventListener('updatefound', () => watch(registration.installing));
 		watch(registration.installing);
 		letIn();
-		navigator.serviceWorker.addEventListener('controllerchange', tellTracks);	// the old worker's music may be gone
 		registration.active?.postMessage('repair');
 	} catch { /* private window, or not allowed */ }
 }
@@ -19,8 +21,8 @@ const tracks = new Set();
 
 async function tellTracks() {
 	try {
-		const { active } = await navigator.serviceWorker.ready;
-		for (const file of tracks) active.postMessage({ keep: `assets/music/${file}` });
+		const { active, waiting } = await navigator.serviceWorker.ready;
+		for (const file of tracks) for (const worker of [active, waiting]) worker?.postMessage({ keep: `assets/music/${file}` });
 	} catch { /* as above */ }
 }
 

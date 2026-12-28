@@ -5,8 +5,9 @@
 import io
 import json
 import re
-import time
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -131,6 +132,9 @@ def manifest(tab, base):
 
 
 def offline(tab, base):
+    tracked = subprocess.run(['git', 'ls-files', '.'], cwd=DOCS, capture_output=True, text=True, check=True).stdout.split()
+    listed = [name for group in re.findall(r'files: {(.*?)}', (DOCS / 'sw.js').read_text(), re.S) for name in re.findall(r"'(.*?)':", group)]
+    assert set(listed) == set(tracked) - {'sw.js', '.nojekyll'}, f'not in git, or not in sw.js: {set(listed) ^ set(tracked)}'
     visit(tab)
     caches = kept(tab)
     everything = {f.relative_to(DOCS).as_posix() for f in DOCS.rglob('*') if f.is_file()} - {'sw.js', '.nojekyll'}
@@ -214,13 +218,12 @@ def new_assets(tab, base):
     """Assets and music that are other are seen at once, also when a script does not come, and the new music is kept."""
     visit(tab)
     old = kept(tab)
-    levels = (DOCS / 'assets/levels.json').read_bytes()
-    publish({'assets/levels.json': levels + b' ' * 1000, 'assets/music/Menu.ogg': (DOCS / 'assets/music/LevelAA.ogg').read_bytes()})
+    strings = json.loads((DOCS / 'assets/strings.json').read_bytes())
+    publish({'assets/strings.json': json.dumps({**strings, 'isNew': True}).encode(), 'assets/music/Menu.ogg': (DOCS / 'assets/music/LevelAA.ogg').read_bytes()})
     Handler.missing.add('store.js')
-    Handler.asked.clear()
     tab.reload()
     wait_for_game(tab)
-    assert Handler.asked['levels.json'] >= 1 and Handler.asked['sprites.json'] >= 1, Handler.asked
+    assert ask(tab, 'controller.core.strings.isNew'), 'the old assets'
     seconds = 'audio.tracks.Menu.buffer.duration - audio.tracks.LevelAA.buffer.duration'
     tab.wait_for_function('twtpb.audio.tracks.LevelAA')
     assert abs(ask(tab, seconds)) < 0.01, 'the old music'
@@ -234,6 +237,20 @@ def new_assets(tab, base):
     assert abs(ask(tab, seconds)) < 0.01
 
 
+def new_with_all(tab, base):
+    """New scripts, one of them with a new name, and assets that go with them, while sw.js itself does not come."""
+    visit(tab)
+    strings = json.loads((DOCS / 'assets/strings.json').read_bytes())
+    Handler.replaced.update({'store.js': b"import './more.js';\n" + new_store(6), 'more.js': b'globalThis.more = 1;',
+                             'strings.json': json.dumps({**strings, 'isNew': True}).encode()})
+    Handler.missing.add('sw.js')
+    tab.reload()
+    is_release(tab, 6)
+    assert tab.evaluate('globalThis.more') == 1 and ask(tab, 'controller.core.strings.isNew'), 'the old assets'
+    entry = "performance.getEntriesByType('resource').find(entry => entry.name.endsWith('more.js')).workerStart"
+    assert tab.evaluate(entry) > 0, 'past sw.js'
+
+
 def two_tabs(tab, base):
     """A new worker does not take over while there is another page."""
     visit(tab)
@@ -241,16 +258,24 @@ def two_tabs(tab, base):
     other = tab.context.new_page()
     other.goto(base)
     wait_for_game(other)
-    publish({'js/store.js': new_store(5)})
+    publish({'js/store.js': new_store(5), 'assets/music/Menu.ogg': (DOCS / 'assets/music/LevelAA.ogg').read_bytes()})
     tab.reload()
     is_release(tab, 5)
     until(tab, lambda: tab.evaluate('navigator.serviceWorker.getRegistration().then(r => Boolean(r.waiting))'))
     tab.wait_for_timeout(1000)
     assert kept(tab).keys() >= old.keys(), 'taken over'
+    until(tab, lambda: len(music(tab)) == 2 * len(MUSIC))   # that of the release that waits is kept as well
+    # all are closed: now it takes over by itself, with its music
+    context = tab.context
+    tab.close()
     other.close()
-    tab.reload()
-    is_release(tab, 5)
-    taken_over(tab, old)
+    last = context.new_page()
+    last.wait_for_timeout(1000)
+    go_offline(last)
+    last.goto(base)
+    is_release(last, 5)
+    taken_over(last, old)
+    assert len(music(last)) == len(MUSIC), music(last)
 
 
 def mixed(tab, base):
@@ -362,7 +387,7 @@ BEFORE = {
     'aac': no_ogg,
     'refused': refuse,
 }
-TESTS = [manifest, offline, release, broken_release, new_assets, two_tabs, mixed, without_music, aac, try_again, slow, refused]
+TESTS = [manifest, offline, release, broken_release, new_assets, new_with_all, two_tabs, mixed, without_music, aac, try_again, slow, refused]
 
 if __name__ == '__main__':
     failed = False
@@ -378,7 +403,7 @@ if __name__ == '__main__':
                 test(tab, tab.url)
             except Exception as error:
                 problems.append(f'{type(error).__name__}, line {error.__traceback__.tb_next.tb_lineno}: {error}')
-        if name in ('broken_release', 'new_assets', 'mixed', 'without_music', 'aac', 'try_again'):     # Chrome's own line about a file that did not come
+        if name in ('broken_release', 'new_assets', 'new_with_all', 'mixed', 'without_music', 'aac', 'try_again'):     # Chrome's own line about a file that did not come
             problems = [s for s in problems if not s.startswith('Failed to load resource')]
         if name == 'broken_release':
             problems = [s for s in problems if 'does not provide an export' not in s]

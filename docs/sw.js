@@ -1,7 +1,7 @@
 // Keeps the whole game in the browser, so that it can be installed and played without a network.
 // The lists are written by tools/update_sw.py: run it after every change in docs/.
 // <files>
-const SHELL = { version: '97e81937c9922d5d', files: {
+const SHELL = { version: '60b9b9362891e8bf', files: {
 	'icon-192.png': '7d2bfbeb3b6bc58b',
 	'icon-512.png': '3d7da0f841fb0bcc',
 	'icon.png': '6b6178dd5a65db75',
@@ -13,7 +13,7 @@ const SHELL = { version: '97e81937c9922d5d', files: {
 	'js/model/formation.js': '8e738fb112db1949',
 	'js/model/model.js': '9b1419e52421a6ef',
 	'js/model/player.js': 'ae032a538885f689',
-	'js/offline.js': 'b6ce1e596a36f6d5',
+	'js/offline.js': 'f10bf827c246b333',
 	'js/store.js': 'c9d7ee83941b4b25',
 	'js/view/audio.js': '93539c9885293486',
 	'js/view/corner.js': 'e29f30c9bc4b2413',
@@ -170,14 +170,14 @@ addEventListener('message', event => {
 // Where each page gets its files, so that it never has scripts of two releases. By the id of the page:
 // source: of its scripts, '' as long as the network gives the same as what is kept here. The first that does not come makes
 //   it 'kept', and the first that is another makes it 'network'; then all the others come from there.
-// current: the groups of files that are the same on the server as here.
+// current: the groups of files that are the same on the server as here, or null if it did not tell.
 const pages = new Map();
 
 async function look() {
-	const script = await askInTime(urlOf('sw.js'), PATIENCE), page = { source: '', current: Object.keys(GROUPS) };
+	const script = await askInTime(urlOf('sw.js'), PATIENCE), page = { source: '', current: null };
 	if (!script?.ok) return page;
 	const versions = Array.from((await script.text()).matchAll(/ version: '(\w+)'/g), ([, version]) => version);
-	page.current = page.current.filter((_, i) => versions[i] === VERSIONS[i]);
+	page.current = Object.keys(GROUPS).filter((_, i) => versions[i] === VERSIONS[i]);
 	if (!page.current.includes('shell')) page.source = 'network';
 	return page;
 }
@@ -210,10 +210,10 @@ const unremembered = ({ body, status, headers }) =>
 	new Response(body, { status, headers: { 'Content-Type': headers.get('Content-Type') ?? '', 'Cache-Control': 'no-cache' } });
 
 async function openScript({ request, clientId }, name) {
-	const page = await pageOf(clientId), kept = await find(name);
+	const page = await pageOf(clientId), isKnown = Boolean(groupOf(name)), kept = isKnown ? await find(name) : null;
 	if (page.source === 'kept' && kept) return unremembered(kept);
 	const response = await askInTime(request.url, page.source === '' && kept ? PATIENCE : LONG);
-	const isSame = Boolean(response?.ok) && await isOurs(name, response);
+	const isSame = isKnown && Boolean(response?.ok) && await isOurs(name, response);
 	// (another script may have decided it meanwhile)
 	if (!isSame && page.source === '') page.source = response?.ok || !kept ? 'network' : 'kept';
 	if (page.source === 'kept' && kept) return unremembered(kept);
@@ -221,8 +221,8 @@ async function openScript({ request, clientId }, name) {
 }
 
 async function openAsset({ request, clientId }, name) {
-	const page = await pageOf(clientId);
-	return page.current.includes(groupOf(name)) ? await find(name) ?? fetch(request) : ask(request.url);
+	const page = await pageOf(clientId), isCurrent = page.current?.includes(groupOf(name)) ?? page.source !== 'network';
+	return isCurrent ? await find(name) ?? fetch(request) : ask(request.url);
 }
 
 addEventListener('fetch', event => {
@@ -230,8 +230,11 @@ addEventListener('fetch', event => {
 	if (request.method !== 'GET' || !url.startsWith(registration.scope)) return;
 	if (request.cache === 'reload' && !isPage) return;		// Try again wants the network and nothing else
 	const name = url.slice(registration.scope.length) || 'index.html';
-	if (isPage ? name !== 'index.html' : !groupOf(name)) return;
-	if (isPage) event.respondWith(openPage(event));
-	else if (groupOf(name) === 'shell') event.respondWith(openScript(event, name));
-	else event.respondWith(openAsset(event, name));
+	if (isPage) {
+		if (name === 'index.html') event.respondWith(openPage(event));
+		return;
+	}
+	const group = groupOf(name), isNewScript = !group && /^js\/.*\.js$/.test(name);	// of a release after this one
+	if (group === 'shell' || isNewScript) event.respondWith(openScript(event, name));
+	else if (group) event.respondWith(openAsset(event, name));
 });
